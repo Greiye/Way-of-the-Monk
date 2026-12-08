@@ -19,3 +19,7 @@ export const EXAM_REPS = 5;
 export const EXAM_MIN_FORM = 0.7;
 export const WARN_BAND = 0.1;
 export const formMultiplier = (passRatio: number) => 0.25 + 0.75 * passRatio;
+export const CROSS_MIN_HIP_ROTATION = 30;
+export const UPPERCUT_MIN_DIP = 0.08;
+export const CHIN_MIN_NOSE_BELOW_EARS = -0.05;
+export const KICK_BODY_MIN_HEIGHT = 0; // kicking ankle at/above hip (torso units above hip)

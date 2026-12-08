@@ -88,7 +88,7 @@ function crossPeak(): Pose {
 }
 function hookPeak(): Pose {
   const p = rotate(S(), -25, [...UPPER, L.lHip, L.rHip]);
-  set(p, { [L.lElbow]: v(0.48, -0.98, 0.32), [L.lWrist]: v(0.05, -1.0, 0.55), [L.lFoot]: v(0.36, 1.05, 0.38) });
+  set(p, { [L.lElbow]: v(0.48, -0.98, 0.32), [L.lWrist]: v(0.25, -1.0, 0.7), [L.lFoot]: v(0.36, 1.05, 0.38) });
   return p;
 }
 function hookMid(): Pose {

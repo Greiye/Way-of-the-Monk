@@ -67,7 +67,11 @@ export class StrikeSegmenter {
     if (!((elapsed >= MIN_MS && returned) || elapsed > MAX_MS)) return null;
 
     this.active = null;
-    const limb = LIMBS.reduce((b, l) => (a.max[l].d * WEIGHT[l] > a.max[b].d * WEIGHT[b] ? l : b), LIMBS[0]);
+    // wrists are ranked by extension gained (a dropping guard hand moves far but doesn't extend)
+    const n0 = normalizeFrame(this.cal.neutral, this.cal.torso);
+    const ext0 = { lw: dist(n0.lm[L.lWrist], n0.lm[L.lShoulder]), rw: dist(n0.lm[L.rWrist], n0.lm[L.rShoulder]) };
+    const score = (l: Limb) => (l === 'lw' || l === 'rw' ? a.ext[l].e - ext0[l] : a.max[l].d) * WEIGHT[l];
+    const limb = LIMBS.reduce((b, l) => (score(l) > score(b) ? l : b), LIMBS[0]);
     const frames: StrikeWindow['frames'] = {};
     for (const v of Object.keys(this.buf) as ViewId[]) frames[v] = this.buf[v]!.filter((x) => x.t >= a.t0 && x.t <= f.t);
     const prim = frames[this.cal.view]!;

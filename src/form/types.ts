@@ -10,7 +10,7 @@ export type CheckId =
 export type CheckStatus = 'pass' | 'warn' | 'fail' | 'unavailable' | 'uncertain';
 export type CheckResult = { id: CheckId; status: CheckStatus; confidence: number; cue?: string; value?: number };
 
-export type CheckContext = { cal: Calibration; tPeak: number; t1: number; side: Side };
+export type CheckContext = { cal: Calibration; tPeak: number; t1: number; side: Side; move: MoveId };
 export type FormCheck = {
   id: CheckId;
   moves: MoveId[];
