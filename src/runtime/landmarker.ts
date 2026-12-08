@@ -1,7 +1,8 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { PoseFrame, ViewId } from '../pose/types';
 
-const LOCAL_MODEL = '/models/pose_landmarker_full.task';
+const asset = (p: string) => new URL(import.meta.env.BASE_URL + p, document.baseURI).href;
+const LOCAL_MODEL = asset('models/pose_landmarker_full.task');
 const REMOTE_MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task';
 
 /** One MediaPipe landmarker per camera (VIDEO mode needs monotonic timestamps per stream). */
@@ -11,7 +12,7 @@ export class PoseTracker {
   private constructor(private lm: PoseLandmarker) {}
 
   static async create(modelUrl = LOCAL_MODEL): Promise<PoseTracker> {
-    const fileset = await FilesetResolver.forVisionTasks('/wasm');
+    const fileset = await FilesetResolver.forVisionTasks(asset('wasm'));
     const make = (delegate: 'GPU' | 'CPU', url: string) => PoseLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: url, delegate }, runningMode: 'VIDEO', numPoses: 2,
       minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
