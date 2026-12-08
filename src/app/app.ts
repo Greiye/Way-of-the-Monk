@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { calibrate, CalibrationError } from '../camera/calibrate';
+import { calibrate, CalibrationError, unifyStance } from '../camera/calibrate';
 import { configViews, type CameraConfig } from '../camera/config';
 import type { CheckResult, MoveId } from '../form/types';
 import type { Attempt, CoachCall } from '../game/coach';
@@ -28,7 +28,7 @@ import { bar, h } from '../ui/dom';
 import { CameraSource, SimSource, type FrameSource, type SimItem } from './sources';
 
 type Screen = 'setup' | 'calibrate' | 'ritual' | 'walk' | 'hall' | 'fight' | 'debrief' | 'replay';
-type Handler = { onFrame?(f: PoseFrame): void; onTick?(t: number, dt: number): void; pausable?: boolean };
+type Handler = { onFrame?(f: PoseFrame): void; onTick?(t: number, dt: number): void; onResume?(pausedMs: number, t: number): void; pausable?: boolean };
 type FightMode = 'train' | 'spar' | 'exam';
 
 const DISCLAIMER = 'Feedback is a training aid, not coaching or medical advice. Clear ~2 m around you.';
@@ -64,6 +64,8 @@ export class App {
   private lastPrimary: PoseFrame | null = null;
   private cameraLost = false;
   private pauseEl: HTMLElement | null = null;
+  private pausedSince: number | null = null;
+  private loopError = false;
 
   constructor(root: HTMLElement) {
     const loaded = loadProgress();
@@ -83,6 +85,7 @@ export class App {
     window.addEventListener('resize', () => this.world.resize());
     if (loaded.warning) this.toast(loaded.warning === 'reset-version' ? 'Saved progress was from an older version and has been reset.' : 'Saved progress was unreadable and has been reset.');
     if (this.sim) (window as unknown as { app: App }).app = this;
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => void this.tryReconnect());
     requestAnimationFrame(() => this.loop());
     void this.showSetup();
   }
@@ -91,6 +94,13 @@ export class App {
   private now(): number { return (performance.now() - this.t0) * this.speed; }
 
   private loop() {
+    try { this.step(); } catch (e) {
+      console.error(e);
+      if (!this.loopError) { this.loopError = true; this.toast(`Something went wrong: ${(e as Error).message}`); }
+    } finally { requestAnimationFrame(() => this.loop()); }
+  }
+
+  private step() {
     const t = this.now();
     const dt = Math.min(0.25, (t - this.lastT) / 1000);
     this.lastT = t;
@@ -99,15 +109,21 @@ export class App {
       const pv = primaryView(this.cfg);
       for (const f of frames) if (f.view === pv) this.lastPrimary = f;
       this.presence = presenceState(poseCount[pv] ?? (frames.length ? 1 : 0), frames.some((f) => f.view === pv) ? this.lastPrimary : null);
-      const paused = this.handler.pausable && (this.presence !== 'ok' || this.cameraLost);
+      const paused = this.cameraLost || (this.handler.pausable && this.presence !== 'ok');
       this.showPause(paused ? (this.cameraLost ? CAMERA_MESSAGES.lost : PRESENCE_MESSAGES[this.presence as Exclude<Presence, 'ok'>]) : null);
-      if (!paused) {
+      if (paused) { this.pausedSince ??= t; }
+      else {
+        if (this.pausedSince !== null) { this.handler.onResume?.(t - this.pausedSince, t); this.pausedSince = null; }
         for (const f of frames) { this.recorder.push(f); this.handler.onFrame?.(f); }
         this.handler.onTick?.(t, dt);
       }
     } else this.handler.onTick?.(t, dt);
     if (this.screen !== 'replay') this.world.render();
-    requestAnimationFrame(() => this.loop());
+  }
+
+  private async tryReconnect() {
+    if (!this.source || !this.cameraLost) return;
+    if (await this.source.reconnect()) { this.cameraLost = false; this.toast('Camera reconnected.'); }
   }
 
   private go(screen: Screen, handler: Handler, ...panel: HTMLElement[]) {
@@ -121,7 +137,9 @@ export class App {
   private showPause(msg: string | null) {
     if (!msg) { this.pauseEl?.remove(); this.pauseEl = null; return; }
     if (!this.pauseEl) { this.pauseEl = h('div', { class: 'pause' }); this.ui.append(this.pauseEl); }
-    this.pauseEl.textContent = msg;
+    if (this.pauseEl.dataset.msg === msg) return;
+    this.pauseEl.dataset.msg = msg;
+    this.pauseEl.replaceChildren(h('div', {}, msg, this.cameraLost ? h('div', {}, h('button', { onclick: () => void this.tryReconnect() }, 'Reconnect camera')) : null));
   }
 
   private toast(msg: string) {
@@ -130,7 +148,8 @@ export class App {
     setTimeout(() => el.remove(), 5000);
   }
 
-  private save() { saveProgress(this.progress); }
+  private saveWarned = false;
+  private save() { if (!saveProgress(this.progress) && !this.saveWarned) { this.saveWarned = true; this.toast("Progress can't be saved in this browser (storage blocked or full)."); } }
   private primaryCal(): Calibration { return this.cals[primaryView(this.cfg!)]!; }
   private norm(f: PoseFrame) { return normalizeFrame(f, this.primaryCal().torso); }
   private simPlay(items: (SynthSeq | SimItem)[]) {
@@ -218,6 +237,7 @@ export class App {
         lastTry = t;
         try {
           for (const v of views) if (!this.cals[v]) this.cals[v] = calibrate(buf[v] ?? [], v);
+          this.cals = unifyStance(this.cals);
           const stance = this.primaryCal().stance;
           this.progress.settings.stance = stance; this.save();
           this.toast(`Calibrated — ${stance} stance detected.`);
@@ -415,11 +435,13 @@ export class App {
 
     this.go('fight', {
       pausable: true,
+      onResume: (pausedMs, t) => { roundStart += pausedMs; if (cueUntil) cueUntil += pausedMs; fight.resume(t); },
       onFrame: (f) => {
         if (resting || ended) return;
         const pv = primaryView(this.cfg!);
         if (f.view === pv) { const n = this.norm(f); this.avatar.setPose(n); fight.onPose(n, f.t); }
         for (const ev of pipeline.push(f)) {
+          if (!ev.counted) { if (ev.evaluation.cue) showCue(ev.evaluation.cue); continue; }
           awardStrike(this.progress, style.id, ev.attempt.score);
           fight.onStrike(ev.attempt.move, ev.attempt.score, ev.attempt.t);
           if (examS && !examSparring) {
@@ -437,7 +459,6 @@ export class App {
             showCue(ev.call.text, ev.call.kind === 'praise' ? '' : `${MOVE_NAMES[ev.call.move]} · coach`);
             speak(ev.call.text, this.progress.settings.voice);
           }
-          if (ev.evaluation.cue?.startsWith('Step back') && coaching === 'live') showCue(ev.evaluation.cue);
         }
       },
       onTick: (t, dt) => {
@@ -512,7 +533,7 @@ export class App {
       ...attempts.map((a, i) => h('div', {}, h('h3', {}, `${labels[i]} — ${MOVE_NAMES[a.move]} ${Math.round(a.score * 100)}%`),
         h('ul', { class: 'checks' }, ...a.results.map((r: CheckResult) => h('li', {}, `${statusIcon(r.status)} ${r.id}${r.value !== undefined ? ` (${Math.round(r.value)})` : ''}`))))),
       clips.some((c) => !c.length) ? h('p', { class: 'error' }, 'Part of this clip is no longer in memory.') : null,
-      h('button', { onclick: () => { stop = true; renderer.dispose(); back(); } }, 'Back'));
+      h('button', { onclick: () => { stop = true; controls.dispose(); renderer.forceContextLoss(); renderer.dispose(); back(); } }, 'Back'));
     let stop = false, start = performance.now();
     const loop = () => {
       if (stop) return;

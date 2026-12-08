@@ -2,6 +2,7 @@ import type { CameraConfig } from '../camera/config';
 import type { MoveId } from '../form/types';
 import type { Stance } from '../pose/types';
 import type { StyleId, StylePack } from '../styles/types';
+import { STYLES } from '../styles';
 
 export const KEY = 'temple-training/progress';
 export type DebriefSummary = { date: string; perMove: Partial<Record<MoveId, number>> };
@@ -33,11 +34,13 @@ const isNum = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
 function valid(p: Record<string, any>): boolean {
   return isNum(p.coins) && isNum(p.lifetimeSteps) && p.xp && isNum(p.xp['muay-thai']) && isNum(p.xp.boxing)
     && p.rank && typeof p.rank['muay-thai'] === 'string' && typeof p.rank.boxing === 'string'
+    && (Object.keys(STYLES) as StyleId[]).every((s) => STYLES[s].ranks.some((r) => r.id === p.rank[s]))
     && p.streak && typeof p.streak.last === 'string' && isNum(p.streak.days) && p.settings && typeof p.settings === 'object';
 }
 
-export function loadProgress(storage: Store = localStorage): { progress: Progress; warning?: 'reset-corrupt' | 'reset-version' } {
-  const raw = storage.getItem(KEY);
+export function loadProgress(storage?: Store): { progress: Progress; warning?: 'reset-corrupt' | 'reset-version' } {
+  let raw: string | null;
+  try { raw = (storage ?? localStorage).getItem(KEY); } catch { return { progress: defaultProgress() }; }
   if (raw === null) return { progress: defaultProgress() };
   let p: any;
   try { p = JSON.parse(raw); } catch { return { progress: defaultProgress(), warning: 'reset-corrupt' }; }
@@ -49,14 +52,15 @@ export function loadProgress(storage: Store = localStorage): { progress: Progres
     progress: {
       ...d, ...p,
       stepRemainder: isNum(p.stepRemainder) ? p.stepRemainder : 0,
-      history: Array.isArray(p.history) ? p.history : [],
+      history: Array.isArray(p.history) ? p.history.filter((h: any) => h && typeof h === 'object' && h.perMove && typeof h.perMove === 'object') : [],
       settings: { ...d.settings, ...p.settings },
     },
   };
 }
 
-export function saveProgress(p: Progress, storage: Store = localStorage): void {
-  storage.setItem(KEY, JSON.stringify(p));
+/** Returns false if storage is unavailable or full (progress then lives only for this session). */
+export function saveProgress(p: Progress, storage?: Store): boolean {
+  try { (storage ?? localStorage).setItem(KEY, JSON.stringify(p)); return true; } catch { return false; }
 }
 
 export function awardStrike(p: Progress, style: StyleId, score: number): void {

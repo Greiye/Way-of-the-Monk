@@ -46,6 +46,14 @@ export class Fight {
     }
   }
 
+  /** After a pause: cancel any attack in progress and restart the attack timer. */
+  resume(t: number): void {
+    if (this.s.phase === 'over') return;
+    if (this.s.phase === 'telegraph' || this.s.phase === 'attack') this.s.phase = 'idle';
+    this.phaseT = t;
+    this.slipped = false;
+  }
+
   tick(t: number): FightState {
     if (this.start === null) { this.start = t; this.phaseT = t; }
     if (this.s.phase === 'over' || this.opts.dummy) return { ...this.s };

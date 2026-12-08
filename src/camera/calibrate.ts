@@ -1,5 +1,5 @@
 import { MIN_LANDMARK_VISIBILITY } from '../config/thresholds';
-import { dist, normalizeFrame, torsoLength } from '../pose/geometry';
+import { normalizeFrame, torsoLength } from '../pose/geometry';
 import { L, type Calibration, type PoseFrame, type Stance, type ViewId } from '../pose/types';
 
 export type CalibrationReason = 'not-visible' | 'moving' | 'too-close' | 'too-short';
@@ -16,9 +16,16 @@ export class CalibrationError extends Error {
 const CORE = [L.lShoulder, L.rShoulder, L.lHip, L.rHip];
 const EXTREMES = [L.nose, L.lAnkle, L.rAnkle];
 const MOVING_MAX = 0.15;
+const Z_WEIGHT = 0.25; // MediaPipe depth is noisy; down-weight it for stillness
+const moved = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, (a.z - b.z) * Z_WEIGHT);
 
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 const visible = (f: PoseFrame, idx: number[]) => idx.every((i) => f.vis[i] >= MIN_LANDMARK_VISIBILITY);
+// Side view: the far side is occluded, so one of each left/right pair is enough.
+const PAIRS: [number, number][] = [[L.lShoulder, L.rShoulder], [L.lHip, L.rHip], [L.lAnkle, L.rAnkle]];
+const visibleFor = (f: PoseFrame, idx: number[], view: ViewId) => view !== 'side'
+  ? visible(f, idx)
+  : idx.every((i) => { const pair = PAIRS.find((p) => p.includes(i)); return pair ? pair.some((j) => f.vis[j] >= MIN_LANDMARK_VISIBILITY) : f.vis[i] >= MIN_LANDMARK_VISIBILITY; });
 
 function detectStance(f: PoseFrame, view: ViewId): Stance {
   const la = f.lm[L.lAnkle], ra = f.lm[L.rAnkle];
@@ -37,17 +44,27 @@ function detectStance(f: PoseFrame, view: ViewId): Stance {
 
 /** Learn torso length, stance and neutral pose from >= 2 s of still stance. */
 export function calibrate(frames: PoseFrame[], view: ViewId): Calibration {
-  const seen = frames.filter((f) => visible(f, CORE));
+  const seen = frames.filter((f) => visibleFor(f, CORE, view));
   if (seen.length < frames.length * 0.8 || seen.length === 0) throw new CalibrationError('not-visible');
-  if (seen.some((f) => !visible(f, EXTREMES))) throw new CalibrationError('too-close');
+  if (seen.some((f) => !visibleFor(f, EXTREMES, view))) throw new CalibrationError('too-close');
   const torso = median(seen.map(torsoLength));
-  const n0 = normalizeFrame(seen[0], torso);
-  const moving = seen.some((f) => {
-    const n = normalizeFrame(f, torso);
-    return [L.lWrist, L.rWrist, L.lAnkle, L.rAnkle, L.nose].some((i) => dist(n.lm[i], n0.lm[i]) > MOVING_MAX);
-  });
+  const norm = seen.map((f) => normalizeFrame(f, torso));
+  const KEY_LM = [L.lWrist, L.rWrist, L.lAnkle, L.rAnkle, L.nose];
+  // stillness is judged against each landmark's median position (robust to single noisy frames)
+  const ref = Object.fromEntries(KEY_LM.map((i) => [i, {
+    x: median(norm.map((n) => n.lm[i].x)), y: median(norm.map((n) => n.lm[i].y)), z: median(norm.map((n) => n.lm[i].z)),
+  }]));
+  const moving = norm.some((n) => KEY_LM.some((i) => moved(n.lm[i], ref[i]) > MOVING_MAX));
   if (moving) throw new CalibrationError('moving');
   if (seen[seen.length - 1].t - seen[0].t < 2000) throw new CalibrationError('too-short');
   const neutral = seen[Math.floor(seen.length / 2)];
-  return { torso, stance: detectStance(neutral, view), view, neutral };
+  const orthodoxVotes = seen.filter((f) => detectStance(f, view) === 'orthodox').length;
+  return { torso, stance: orthodoxVotes * 2 >= seen.length ? 'orthodox' : 'southpaw', view, neutral };
+}
+
+/** One stance for every camera: the side view sees foot order best, else the first calibrated view. */
+export function unifyStance(cals: Partial<Record<ViewId, Calibration>>): Partial<Record<ViewId, Calibration>> {
+  const ref = cals.side ?? Object.values(cals)[0];
+  if (!ref) return cals;
+  return Object.fromEntries(Object.entries(cals).map(([v, c]) => [v, { ...c!, stance: ref.stance }])) as Partial<Record<ViewId, Calibration>>;
 }

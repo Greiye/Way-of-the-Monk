@@ -55,6 +55,7 @@ export const RITUAL: HoldSpec[] = [HOLDS.squat, HOLDS.hamstring, HOLDS['quad-lef
 /** Personal target: never more than 10% past previous best (0.5 when no history). */
 export const targetDepth = (best: number) => (best <= 0 ? 0.5 : Math.min(1, best * 1.1));
 
+const MAX_FRAME_GAP_MS = 200; // frame gaps (pauses, dropouts) never count as held time
 const JITTER_LM = [L.nose, L.lShoulder, L.rShoulder, L.lWrist, L.rWrist, L.lKnee, L.rKnee];
 
 export class HoldScorer {
@@ -66,7 +67,7 @@ export class HoldScorer {
   update(raw: PoseFrame): HoldState {
     const f = normalizeFrame(raw, this.cal.torso);
     const inPose = this.spec.inPose(f);
-    if (this.lastT !== null && inPose) this.heldS += (f.t - this.lastT) / 1000;
+    if (this.lastT !== null && inPose) this.heldS += Math.min(f.t - this.lastT, MAX_FRAME_GAP_MS) / 1000;
     this.lastT = f.t;
     this.recent.push(f);
     while (this.recent.length && f.t - this.recent[0].t > 1000) this.recent.shift();

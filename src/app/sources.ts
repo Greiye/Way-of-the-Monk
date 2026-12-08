@@ -4,12 +4,15 @@ import type { PoseFrame, Stance, ViewId } from '../pose/types';
 import { openCamera, type OpenCamera } from '../runtime/cameras';
 import { PoseTracker } from '../runtime/landmarker';
 import { synth, type SynthSeq } from '../sim/synth';
+import { FrameGate } from './frameGate';
 
 export type Poll = { frames: PoseFrame[]; poseCount: Partial<Record<ViewId, number>> };
 export interface FrameSource {
   views: ViewId[];
   poll(t: number): Poll;
   onLost(cb: () => void): void;
+  /** Try to reopen lost cameras; resolves true when every camera is live again. */
+  reconnect(): Promise<boolean>;
   stop(): void;
 }
 
@@ -18,24 +21,40 @@ const deviceFor = (cfg: CameraConfig, view: ViewId) => (cfg.mode === 'one' ? cfg
 /** Live webcams → MediaPipe → smoothed frames. */
 export class CameraSource implements FrameSource {
   views: ViewId[];
-  private cams: { view: ViewId; cam: OpenCamera; tracker: PoseTracker; filters: FrameFilters }[] = [];
+  private cams: { view: ViewId; deviceId: string; cam: OpenCamera; tracker: PoseTracker; filters: FrameFilters; gate: FrameGate }[] = [];
   private lost: (() => void)[] = [];
   private constructor(cfg: CameraConfig) { this.views = configViews(cfg); }
 
   static async open(cfg: CameraConfig): Promise<CameraSource> {
     const s = new CameraSource(cfg);
-    for (const view of s.views) {
-      const cam = await openCamera(deviceFor(cfg, view));
-      cam.onLost(() => s.lost.forEach((cb) => cb()));
-      s.cams.push({ view, cam, tracker: await PoseTracker.create(), filters: makeFrameFilters() });
-    }
+    try {
+      for (const view of s.views) {
+        const deviceId = deviceFor(cfg, view);
+        const cam = await openCamera(deviceId);
+        cam.onLost(() => s.lost.forEach((cb) => cb()));
+        s.cams.push({ view, deviceId, cam, tracker: await PoseTracker.create(), filters: makeFrameFilters(), gate: new FrameGate() });
+      }
+    } catch (e) { s.stop(); throw e; }
     return s;
+  }
+
+  async reconnect(): Promise<boolean> {
+    for (const c of this.cams) {
+      if (c.cam.stream.getVideoTracks().every((t) => t.readyState === 'live')) continue;
+      try {
+        c.cam.stop();
+        c.cam = await openCamera(c.deviceId);
+        c.cam.onLost(() => this.lost.forEach((cb) => cb()));
+        c.filters = makeFrameFilters(); c.gate = new FrameGate();
+      } catch { return false; }
+    }
+    return true;
   }
 
   poll(t: number): Poll {
     const frames: PoseFrame[] = [], poseCount: Poll['poseCount'] = {};
     for (const c of this.cams) {
-      if (c.cam.video.readyState < 2) continue;
+      if (c.cam.video.readyState < 2 || !c.gate.isNew(c.cam.video.currentTime)) continue;
       const f = c.tracker.detect(c.cam.video, c.view, t);
       poseCount[c.view] = c.tracker.poseCount;
       if (f) frames.push(smoothFrame(c.filters, f));
@@ -86,5 +105,6 @@ export class SimSource implements FrameSource {
     return { frames: out, poseCount: Object.fromEntries(this.views.map((v) => [v, 1])) };
   }
   onLost() {}
+  async reconnect() { return true; }
   stop() {}
 }

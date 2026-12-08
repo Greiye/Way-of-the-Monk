@@ -8,7 +8,8 @@ import { LiveCoach, type Attempt, type CoachCall } from './coach';
 import { buildDebrief, type Debrief } from './debrief';
 import type { CoachingMode, DebriefSummary } from './progress';
 
-export type PipelineEvent = { attempt: Attempt; evaluation: StrikeEvaluation; call?: CoachCall };
+/** counted=false: nothing could be judged (e.g. limb out of frame) — cue only, no score. */
+export type PipelineEvent = { attempt: Attempt; evaluation: StrikeEvaluation; counted: boolean; call?: CoachCall };
 export type PipelineOpts = { cfg: CameraConfig; cals: Partial<Record<ViewId, Calibration>>; style: StylePack; coaching: CoachingMode };
 
 export const primaryView = (cfg: CameraConfig): ViewId => (cfg.mode === 'one' ? cfg.placement : 'front');
@@ -34,9 +35,11 @@ export class TrainingPipeline {
     if (!c || !this.o.style.moves.includes(c.move)) return [];
     const evaluation = evaluateStrike(w, c.move, this.o.cfg, this.o.cals);
     const attempt: Attempt = { t: w.tPeak, move: c.move, results: evaluation.results, score: evaluation.score, window: { t0: w.t0, t1: w.t1 } };
+    const judged = !w.lowVis && evaluation.results.some((r) => r.status === 'pass' || r.status === 'warn' || r.status === 'fail');
+    if (!judged) return [{ attempt, evaluation, counted: false }];
     this.attempts.push(attempt);
     const call = this.coach?.onAttempt(attempt) ?? undefined;
-    return [{ attempt, evaluation, ...(call ? { call } : {}) }];
+    return [{ attempt, evaluation, counted: true, ...(call ? { call } : {}) }];
   }
 
   debrief(prev?: DebriefSummary, date?: string): Debrief { return buildDebrief(this.attempts, prev, date); }
