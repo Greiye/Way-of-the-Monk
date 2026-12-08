@@ -15,7 +15,7 @@ export class PointDetector {
     let now: PointDir | null = null;
     for (const w of [L.lWrist, L.rWrist]) {
       const p = f.lm[w];
-      if (p.y < sm.y && Math.abs(p.x - sm.x) >= POINT_MIN_LATERAL) now = p.x > sm.x ? 'left' : 'right';
+      if (p.y < sm.y && Math.abs(p.x - sm.x) >= POINT_MIN_LATERAL * (f.view === '45' ? Math.SQRT1_2 : 1)) now = p.x > sm.x ? 'left' : 'right';
     }
     if (now !== this.dir) { this.dir = now; this.since = f.t; this.fired = false; return null; }
     if (now && !this.fired && f.t - this.since >= POINT_HOLD_MS) { this.fired = true; return now; }

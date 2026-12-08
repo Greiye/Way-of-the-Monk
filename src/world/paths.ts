@@ -22,9 +22,9 @@ export class Walker {
   private to: string | null;
   private along = 0;
 
-  constructor(private g: PathGraph, start: string) {
+  constructor(private g: PathGraph, start: string, toward?: string) {
     this.from = start;
-    this.to = this.onward(start, null)[0] ?? null;
+    this.to = toward ?? this.onward(start, null)[0] ?? null;
   }
 
   private neighbours(n: string) {

@@ -16,3 +16,10 @@ describe('PointDetector', () => {
     expect(synth('jab').map((f) => d.update(normalizeFrame(f, 200))).filter(Boolean)).toEqual([]);
   });
 });
+
+describe('PointDetector at 45°', () => {
+  it('detects a left point from a 45° camera', () => {
+    const d = new PointDetector();
+    expect(synth('point-left', { view: '45' }).map((f) => d.update(normalizeFrame(f, 200))).filter(Boolean)).toEqual(['left']);
+  });
+});

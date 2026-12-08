@@ -32,3 +32,10 @@ describe('Walker', () => {
   });
   it('speeds: walk 1.2 m/s, jog 2.5 m/s', () => { expect(WALK_SPEED).toBe(1.2); expect(JOG_SPEED).toBe(2.5); });
 });
+
+describe('Walker toward', () => {
+  it('starting at the courtyard toward the fork reaches the fork', () => {
+    const w = new Walker(TEMPLE_PATHS, 'courtyard', 'fork'); w.advance(1000);
+    expect(w.atFork()).not.toBeNull();
+  });
+});

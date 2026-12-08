@@ -3,7 +3,7 @@ import { TEMPLE_PATHS, type PathGraph } from './paths';
 
 export type World = {
   scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer;
-  follow(pos: [number, number, number], heading: number, dt: number): void;
+  follow(pos: [number, number, number], heading: number, dt: number, opts?: { back?: number; height?: number }): void;
   render(): void; resize(): void;
 };
 
@@ -100,14 +100,19 @@ export function createScene(canvas: HTMLCanvasElement): World {
   const camPos = new THREE.Vector3(0, 3, 5), look = new THREE.Vector3();
   const world: World = {
     scene, camera, renderer,
-    follow(pos, heading, dt) {
-      const target = new THREE.Vector3(pos[0] - Math.sin(heading) * 4.5, 2.6, pos[2] - Math.cos(heading) * 4.5);
+    follow(pos, heading, dt, opts = {}) {
+      const back = opts.back ?? 4.5, height = opts.height ?? 2.6;
+      const target = new THREE.Vector3(pos[0] - Math.sin(heading) * back, height, pos[2] - Math.cos(heading) * back);
       camPos.lerp(target, Math.min(1, dt * 4));
       camera.position.copy(camPos);
       look.set(pos[0] + Math.sin(heading) * 3, 1.3, pos[2] + Math.cos(heading) * 3);
       camera.lookAt(look);
     },
-    render() { renderer.render(scene, camera); },
+    render() {
+      const w = canvas.clientWidth, hh = canvas.clientHeight, size = renderer.getSize(new THREE.Vector2());
+      if (w && hh && (size.x !== w || size.y !== hh)) world.resize();
+      renderer.render(scene, camera);
+    },
     resize() {
       const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
