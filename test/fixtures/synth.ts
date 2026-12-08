@@ -264,7 +264,7 @@ export function synth(seq: SynthSeq, opts: SynthOpts = {}): PoseFrame[] {
       const r = project(q, view);
       return noise ? v(r.x + rnd() * 2 * noise * SCALE, r.y + rnd() * 2 * noise * SCALE, r.z) : r;
     });
-    const vis = lm.map(() => (seq === 'empty' ? 0 : 1));
+    const vis: number[] = lm.map(() => (seq === 'empty' ? 0 : 1));
     if (opts.dropLimb) LEGS[opts.dropLimb].forEach((j) => (vis[j] = 0.1));
     out.push({ t: t0 + (i * 1000) / fps, view, lm, vis });
   }
