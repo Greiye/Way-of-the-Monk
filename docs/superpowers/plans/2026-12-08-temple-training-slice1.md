@@ -73,7 +73,9 @@ temple-training/
     stretch/holds.ts     HoldSpec, HoldScorer, RITUAL
     game/progress.ts     Progress, load/save, exam
     game/combat.ts       Fight
-    game/feedback.ts     CueThrottle, speak()
+    game/feedback.ts     speak()
+    game/coach.ts        LiveCoach (consistency-based calls)
+    game/debrief.ts      buildDebrief() for Review mode
     game/recorder.ts     SkeletonRecorder
     runtime/cameras.ts, runtime/landmarker.ts, runtime/presence.ts
     world/scene.ts, world/paths.ts, world/avatar.ts, world/halls.ts
@@ -208,20 +210,41 @@ temple-training/
 - [ ] **Step 1: Failing tests:** each hold fixture reaches done after duration; `stance` never inPose; added noise 0.05 → stillness < 0.5; leaving pose pauses timer.
 - [ ] **Step 2–4.** **Step 5:** Commit `feat: stretch hold scoring and ritual`.
 
-### Task 10: Combat, feedback, recorder
+### Task 10: Combat, recorder
 
-**Files:** Create `src/game/combat.ts`, `src/game/feedback.ts`, `src/game/recorder.ts`; Test `test/game/combat.test.ts`, `test/game/feedback.test.ts`
+**Files:** Create `src/game/combat.ts`, `src/game/feedback.ts`, `src/game/recorder.ts`; Test `test/game/combat.test.ts`, `test/game/recorder.test.ts`
 
 **Interfaces — Produces:**
 - `class Fight {constructor(opts:{opponent:{name:string; hp:number; attackEveryMs:number; telegraphMs:number; damage:number}; playerHp:number; dummy?:boolean}); onStrike(move:MoveId, score:number, t:number):void; onPose(f:PoseFrame, t:number):void; tick(t:number):FightState}`
 - `type FightState = {playerHp:number; oppHp:number; phase:'idle'|'telegraph'|'attack'|'over'; winner?:'player'|'opponent'; lastEvent?:'blocked'|'evaded'|'hit'|'landed'}`
 - Damage dealt = BASE[move] × (0.25 + 0.75 × score); BASE: jab 4, cross 6, hook 6, uppercut 6, roundhouse 10, teep 5, slip 0. Defense at attack moment: evade if head offset ≥ SLIP_MIN_HEAD_OFFSET or slip move within telegraph → 0 damage; block if guard check passes → 25% damage; else full. Dummy never attacks, never dies (hp displayed as total damage).
-- `class CueThrottle {constructor(minGapMs=1500); offer(cue:string, t:number):string|null}`; `speak(text)` via `speechSynthesis` if `settings.voice`.
+- `speak(text)` via `speechSynthesis` if `settings.voice`.
 - `class SkeletonRecorder {constructor(maxSeconds=120); push(f):void; slice(t0,t1):PoseFrame[]}` ring buffer.
-- `roundReport(events:{move:MoveId; results:CheckResult[]; score:number}[]):{perMove:Record<MoveId,{count:number; avg:number}>; topFault?:CheckId}`
 
-- [ ] **Step 1: Failing tests:** perfect cross deals 6, score 0 deals 1.5; guard up at attack → 25% damage; slip during telegraph → 0; opponent hp ≤ 0 → over, winner player; CueThrottle drops second cue within 1.5 s; recorder slice returns frames in range and caps size; roundReport topFault = most frequent fail.
-- [ ] **Step 2–4.** **Step 5:** Commit `feat: combat, cues, recorder, round report`.
+- [ ] **Step 1: Failing tests:** perfect cross deals 6, score 0 deals 1.5; guard up at attack → 25% damage; slip during telegraph → 0; opponent hp ≤ 0 → over, winner player; dummy never attacks; recorder slice returns frames in range and caps size.
+- [ ] **Step 2–4.** **Step 5:** Commit `feat: combat and skeleton recorder`.
+
+### Task 10b: Live Coach and Review debrief
+
+**Files:** Create `src/game/coach.ts`, `src/game/debrief.ts`; Test `test/game/coach.test.ts`, `test/game/debrief.test.ts`
+
+**Interfaces — Consumes:** `CheckResult`, `CheckId`, `MoveId` (Task 6). **Produces:**
+- `type Attempt = {t:number; move:MoveId; results:CheckResult[]; score:number; window:{t0:number; t1:number}}`
+- `PRIORITY: Record<CheckId, 1|2|3>` — 1 protective: guard, chin, slip-hands; 2 mechanics: hip-turnover, pivot, cross-rotation, teep-hip, lean-back, hook-elbow, uppercut-dip, recovery; 3 cosmetic: kick-height, punch-extension, slip-depth. Weight = {1:3, 2:2, 3:1}.
+- `class LiveCoach {constructor(opts?:{window:5; failsToCall:3; passesToPraise:3; recheckAfter:5; cooldownMs:60000; minGapMs:8000}); onAttempt(a:Attempt):CoachCall|null}`
+- `type CoachCall = {kind:'call'|'followup'|'praise'; move:MoveId; check:CheckId; text:string}`
+- Per (move, check) state: `watching → called → (praised | followup) → cooldown`. Only pass/fail/warn count (warn = not a fail); uncertain/unavailable ignored. Simultaneous candidates → lowest PRIORITY number, then highest fail count.
+- Copy, `{move}` = display name (e.g. "jab", "roundhouse"):
+  - call: `"Your {fault} on the {move}. {fix}"`; followup: `"Still {fault_short}. Try this: {alt_fix}"`; praise: `"That's it. Keep it."`
+  - `COACH_TEXT: Record<CheckId,{fault:string; fault_short:string; fix:string; alt_fix:string}>` e.g. guard: {fault:"guard drops", fault_short:"dropping the guard", fix:"Bring the rear hand back to your cheek.", alt_fix:"Touch your cheek with the glove after every strike."}; write all 14 in the same voice.
+- `buildDebrief(attempts:Attempt[], prev?:DebriefSummary):Debrief`
+- `type Debrief = {fixes:{check:CheckId; move:MoveId; fails:number; of:number; text:string; drill:string; worst:Attempt; best:Attempt}[] /*max 3*/; perMove:Record<MoveId,{count:number; avg:number}>; strengths:{check:CheckId; move:MoveId; rate:number}[] /*pass ≥ 0.9, ≥5 attempts*/; trend?:Record<MoveId,number> /*avg delta vs prev*/; summary:DebriefSummary}`
+- `DebriefSummary = {date:string; perMove:Record<MoveId,number>}`; stored in `Progress.history` (last 30) — add `history:DebriefSummary[]` to Progress (Task 8 version stays 1; missing field defaults to []).
+- Fix rank = failRate × weight, min 3 attempts. `DRILLS: Record<CheckId,string>` (e.g. guard: "3 × 20 slow jab-cross, touch cheek after each").
+
+- [ ] **Step 1: Failing tests (LiveCoach):** 5 jabs with guard fail on #1,#3,#4 → call on #4 only; then 3 passes → praise; instead 5 more fails → followup; after followup no call for that pair within 60 s; two consistent faults (guard + punch-extension) → guard called first, extension not before 8 s; uncertain results never trigger; different moves tracked separately.
+- [ ] **Step 2: Failing tests (debrief):** 20 roundhouses with 14 hip-turnover fails → top fix hip-turnover, "14 of 20"; worst = lowest score attempt, best = highest; ≤ 3 fixes; check with 2 attempts excluded; strength listed at 95% pass; trend = avg − prev avg.
+- [ ] **Step 3–4:** implement → pass. **Step 5:** Commit `feat: live coach and review debrief`.
 
 ### Task 11: Browser runtime (cameras, landmarker, presence)
 
@@ -257,8 +280,8 @@ temple-training/
 **Files:** Create `src/ui/*.ts`, `src/main.ts`; Modify `index.html`; Test `e2e/smoke.spec.ts`
 
 **Interfaces — Consumes:** everything above.
-- Screen flow: `setup` (camera mode, device roles, stance, voice; calibration per view) → `ritual` (RITUAL holds, avatar + depth/stillness bars) → `walk` (step-to-move, fork arrows highlight, point to choose) → `hall` (choose: Train dummy / Spar / Exam if eligible) → `fight` (HUD: hp, live cue, check icons) → `report` (roundReport, list of strikes; click → `replay`) → back to `walk`.
-- `replay`: plays recorded slice on Avatar with OrbitControls; check results listed.
+- Screen flow: `setup` (camera mode, device roles, stance, voice, default coaching mode; calibration per view) → `ritual` (RITUAL holds, avatar + depth/stillness bars) → `walk` (step-to-move, fork arrows highlight, point to choose) → `hall` (choose: Train dummy / Spar / Exam if eligible; then coaching mode **Live Coach** or **Review**; timed rounds 3 × 3 min with 1 min rest default) → `fight` (HUD: hp, round timer; Live Coach: trainer portrait + CoachCall text + speech; Review: no cues) → `debrief` (Review: full `Debrief` — top 3 fixes with worst/best replay buttons, drill, per-move table, strengths, trend; Live Coach: per-move table + list of calls made) → back to `walk`.
+- `replay`: plays an `Attempt.window` slice from the recorder on Avatar with OrbitControls; worst/best side by side for fixes; check results listed.
 - Setup shows once: "Feedback is a training aid, not coaching or medical advice. Clear ~2 m around you." (must be acknowledged).
 - HUD text ≥ 48 px for live cue (readable at 3 m). Paused overlay on presence ≠ ok or camera lost.
 - Progress saved after ritual, each fight, and exam.
@@ -266,5 +289,5 @@ temple-training/
 - [ ] **Step 1: Smoke test:** Playwright launches Chromium with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream`; app loads, setup lists ≥ 1 camera, no console errors, canvas present. Run `npx playwright test --trace off` → FAIL.
 - [ ] **Step 2:** Implement screens + `main.ts`.
 - [ ] **Step 3:** Smoke → PASS; `npm test` → PASS; `npm run build` → no type errors.
-- [ ] **Step 4:** Manual with real webcam: calibrate, complete ritual, walk to Boxing hall via pointing, throw jab/cross, see cues + report + replay.
+- [ ] **Step 4:** Manual with real webcam: calibrate, complete ritual, walk to Boxing hall via pointing, throw jab/cross, run one round in each coaching mode — Live Coach calls a deliberately dropped guard after ~3 jabs; Review shows it as top fix with replay.
 - [ ] **Step 5:** Commit `feat: screens and game loop for first slice`.

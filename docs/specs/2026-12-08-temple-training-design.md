@@ -99,11 +99,24 @@ Shared: jab, cross, hook, uppercut. Muay Thai: roundhouse kick, teep. Boxing: sl
   - **Slip/roll:** head moves off centreline past threshold, eyes level, hands stay up, returns.
 - Thresholds are tunable constants (builder sets initial values; tune with real footage).
 
-### Feedback delivery
-- **Live:** one short cue per strike at most (on-screen + optional spoken cue via speech synthesis, e.g. "guard"). Player stands metres from the screen, so cues must be large and glanceable.
-- **After each round:** per-strike breakdown, most common fault, trend vs previous sessions.
-- **3D replay:** recorded skeleton of a selected strike played back from any angle (2-cam gives best fidelity).
+### Training modes (coaching)
+Two training modes, chosen when starting a session in a hall (also the default coaching setting for fights):
+
+**Live Coach** — a trainer character speaks mid-session, only about *consistent* faults:
+- A fault is "consistent" when a check fails in **≥ 3 of the last 5** scored attempts of that move (uncertain/unavailable results ignored).
+- The trainer calls it once (spoken + large on-screen text), e.g. "Your guard drops on the jab. Bring the rear hand back to your cheek."
+- Then listens: if the next 3 attempts pass → praise ("That's it. Keep it."); if still failing after 5 more → one follow-up with a different cue; then a 60 s cooldown for that fault.
+- At most one call every 8 s; when several faults are consistent, priority = protective faults first (guard, chin), then power/mechanics (hip turnover, pivot, rotation), then cosmetic (height, extension).
+- A short summary is still shown at the end.
+
+**Review** — silent during training; detailed debrief after:
+- Top 3 fixes ranked by (fail rate × priority weight), each with: what was wrong, how often (e.g. "14 of 20 roundhouses"), 3D replay of the worst attempt beside the best one, and one drill to fix it.
+- Per-move score table, and trend vs. previous sessions.
+- Things done well (checks passing ≥ 90%).
+
+Common to both:
 - Only skeleton data is recorded; no video stored.
+- The 3D replay viewer (any angle; 2-cam gives best fidelity) is available from the debrief.
 
 ### Combat
 - **Training dummy:** free striking; form score drives XP; bad form = reduced damage.
@@ -132,7 +145,7 @@ Shared: jab, cross, hook, uppercut. Muay Thai: roundhouse kick, teep. Boxing: sl
 1. Camera setup (1/2-cam, role assignment, calibration).
 2. Morning Ritual (4 holds).
 3. Temple area walked with step-to-move.
-4. Jab, cross, hook, uppercut, roundhouse, teep, slip/roll with form checks + live cues + round report + 3D replay.
+4. Jab, cross, hook, uppercut, roundhouse, teep, slip/roll with form checks; Live Coach and Review training modes; 3D replay.
 5. Muay Thai hall + Boxing hall, each with dummy → one sparring opponent.
 6. First rank exam in each style (MT: white → yellow; Boxing: Novice → Amateur).
 
