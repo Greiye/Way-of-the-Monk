@@ -151,3 +151,8 @@ Common to both:
 
 ## Left to the builder
 Project layout, TypeScript/Vite tooling, exact thresholds, filter parameters, UI layout, asset creation method, opponent AI details, save schema.
+
+## Next slice (requested 2026-12-08): Video Review
+- Upload a recorded video (e.g. phone, bag work); same pose pipeline runs in MediaPipe VIDEO mode using the file's frame timestamps (no on-screen timer needed).
+- Outputs: per-strike form checks + Review debrief; **hand speed** (m/s via player height); **power proxies** only — hand speed at impact, bag displacement via a bright tape marker, kinetic-chain timing (hip → shoulder → hand peak order). True force needs a sensor; not claimed.
+- Recommend side angle, 120–240 fps slow-motion for reliable speed.
