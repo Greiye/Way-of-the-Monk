@@ -2,8 +2,8 @@ import type { ViewId } from '../pose/types';
 import type { CheckId } from '../form/types';
 
 export type CameraConfig =
-  | { mode: 'one'; placement: 'front' | '45'; deviceId: string }
-  | { mode: 'two'; front: string; side: string };
+  | { mode: 'one'; placement: 'front' | '45'; deviceId: string; wide?: boolean }
+  | { mode: 'two'; front: string; side: string; wide?: boolean };
 
 export type Suit = 'good' | 'weak' | 'none';
 

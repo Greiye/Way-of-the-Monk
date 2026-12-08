@@ -183,6 +183,7 @@ export class App {
     const front = h('select', { id: 'cam-front' }, ...camOpts(0));
     const side = h('select', { id: 'cam-side' }, ...camOpts(Math.min(1, cams.length - 1)));
     const voice = h('input', { type: 'checkbox', checked: s.voice });
+    const wide = h('input', { type: 'checkbox', id: 'wide', checked: !!s.camera?.wide });
     const coaching = h('select', {}, opt('live', 'Live Coach — trainer speaks mid-session', s.coaching === 'live'), opt('review', 'Review — silent, debrief after', s.coaching === 'review'));
     const sideRow = h('label', {}, 'Side camera ', side);
     const placeRow = h('label', {}, 'Camera position ', placement);
@@ -192,14 +193,18 @@ export class App {
     sync();
     const start = h('button', { id: 'start', onclick: async () => {
       const cfg: CameraConfig = mode.value === 'two'
-        ? { mode: 'two', front: front.value, side: side.value }
-        : { mode: 'one', placement: placement.value as 'front' | '45', deviceId: front.value };
+        ? { mode: 'two', front: front.value, side: side.value, wide: wide.checked }
+        : { mode: 'one', placement: placement.value as 'front' | '45', deviceId: front.value, wide: wide.checked };
       if (cfg.mode === 'two' && cfg.front === cfg.side) { err.textContent = 'Pick two different cameras.'; return; }
       s.voice = voice.checked; s.coaching = coaching.value as CoachingMode; s.camera = cfg; this.save();
       start.disabled = true; err.textContent = '';
       try {
         this.source?.stop();
-        this.source = this.sim ? new SimSource(cfg) : await CameraSource.open(cfg);
+        const src = this.sim ? new SimSource(cfg) : await CameraSource.open(cfg);
+        this.source = src;
+        if (cfg.wide && src instanceof CameraSource && Object.values(src.zoomLevels()).some((z) => z === null)) {
+          this.toast('This camera can\'t zoom out to 0.5× here. If your phone lists an ultra-wide camera, pick that one instead.');
+        }
         this.source.onLost(() => { this.cameraLost = true; });
         this.cfg = cfg;
         this.showCalibrate();
@@ -212,6 +217,7 @@ export class App {
       h('h1', {}, 'Temple Training'),
       h('p', { class: 'hint' }, `${cams.length} camera${cams.length === 1 ? '' : 's'} found. Video stays on this device; only your skeleton is analysed.`),
       h('label', {}, 'Cameras ', mode), placeRow, h('label', {}, 'Front camera ', front), sideRow,
+      h('label', {}, wide, ' Wide angle (0.5×) — stand closer, e.g. phone on a stand'),
       h('label', {}, voice, ' Spoken cues'), h('label', {}, 'Coaching ', coaching),
       start, err,
     );

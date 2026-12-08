@@ -23,14 +23,20 @@ export class CameraSource implements FrameSource {
   views: ViewId[];
   private cams: { view: ViewId; deviceId: string; cam: OpenCamera; tracker: PoseTracker; filters: FrameFilters; gate: FrameGate }[] = [];
   private lost: (() => void)[] = [];
-  private constructor(cfg: CameraConfig) { this.views = configViews(cfg); }
+  private wide: boolean;
+  private constructor(cfg: CameraConfig) { this.views = configViews(cfg); this.wide = !!cfg.wide; }
+
+  /** Zoom actually applied per view (null = camera's normal 1×). */
+  zoomLevels(): Partial<Record<ViewId, number | null>> {
+    return Object.fromEntries(this.cams.map((c) => [c.view, c.cam.zoom]));
+  }
 
   static async open(cfg: CameraConfig): Promise<CameraSource> {
     const s = new CameraSource(cfg);
     try {
       for (const view of s.views) {
         const deviceId = deviceFor(cfg, view);
-        const cam = await openCamera(deviceId);
+        const cam = await openCamera(deviceId, { wide: s.wide });
         cam.onLost(() => s.lost.forEach((cb) => cb()));
         s.cams.push({ view, deviceId, cam, tracker: await PoseTracker.create(), filters: makeFrameFilters(), gate: new FrameGate() });
       }
@@ -43,7 +49,7 @@ export class CameraSource implements FrameSource {
       if (c.cam.stream.getVideoTracks().every((t) => t.readyState === 'live')) continue;
       try {
         c.cam.stop();
-        c.cam = await openCamera(c.deviceId);
+        c.cam = await openCamera(c.deviceId, { wide: this.wide });
         c.cam.onLost(() => this.lost.forEach((cb) => cb()));
         c.filters = makeFrameFilters(); c.gate = new FrameGate();
       } catch { return false; }
