@@ -33,10 +33,11 @@ describe('TrainingPipeline', () => {
   });
 
   it('live coach calls a repeated dropped guard; review mode stays silent', () => {
-    const seqs: SynthSeq[] = ['guard-drop-jab', 'guard-drop-jab', 'guard-drop-jab'];
+    const seqs: SynthSeq[] = ['guard-drop-jab', 'guard-drop-jab', 'guard-drop-jab', 'guard-drop-jab'];
     const live = new TrainingPipeline({ cfg: FRONT, cals: { front: cal('front') }, style: getStyle('boxing'), coaching: 'live' });
     const lv = feed(live, seqs);
-    expect(lv.map((e) => e.call?.kind ?? null)).toEqual([null, null, 'call']);
+    expect(lv.map((e) => e.call?.kind ?? null)).toEqual([null, null, null, 'call']);
+    expect(lv[3].call!.text).toMatch(/4 of your last 4\. Your other hand drifts about \d+ cm from your face\./);
     const rev = new TrainingPipeline({ cfg: FRONT, cals: { front: cal('front') }, style: getStyle('boxing'), coaching: 'review' });
     expect(feed(rev, seqs).every((e) => !e.call)).toBe(true);
   });

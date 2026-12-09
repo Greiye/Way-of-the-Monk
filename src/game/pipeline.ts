@@ -40,7 +40,10 @@ export class TrainingPipeline {
     const evaluation = evaluateStrike(w, c.move, this.o.cfg, this.o.cals);
     const attempt: Attempt = { t: w.tPeak, move: c.move, results: evaluation.results, score: evaluation.score, window: { t0: w.t0, t1: w.t1 } };
     const judged = !w.lowVis && evaluation.results.some((r) => r.status === 'pass' || r.status === 'warn' || r.status === 'fail');
-    if (!judged) return [{ attempt, evaluation, counted: false }];
+    if (!judged) {
+      const call = this.coach?.onUnclear(w.tPeak, c.move) ?? undefined;
+      return [{ attempt, evaluation, counted: false, ...(call ? { call } : {}) }];
+    }
     this.attempts.push(attempt);
     const call = this.coach?.onAttempt(attempt) ?? undefined;
     return [{ attempt, evaluation, counted: true, ...(call ? { call } : {}) }];

@@ -2,10 +2,13 @@ import { configViews, type CameraConfig } from '../camera/config';
 import { makeFrameFilters, smoothFrame, type FrameFilters } from '../pose/filter';
 import type { PoseFrame, Stance, ViewId } from '../pose/types';
 import { openCamera, type OpenCamera } from '../runtime/cameras';
-import { PoseTracker } from '../runtime/landmarker';
+import { HEAVY_MODEL, PoseTracker } from '../runtime/landmarker';
 import { SIM_FRAME, synth, type SynthSeq } from '../sim/synth';
 import type { PreviewFeed } from '../ui/preview';
 import { FrameGate } from './frameGate';
+
+/** Upper-body framing: MediaPipe still guesses the legs; never let those guesses in. */
+const hideLegs = (f: PoseFrame): PoseFrame => ({ ...f, vis: f.vis.map((v, i) => (i >= 25 ? 0 : v)) });
 
 export type Poll = { frames: PoseFrame[]; poseCount: Partial<Record<ViewId, number>> };
 export interface FrameSource {
@@ -27,7 +30,8 @@ export class CameraSource implements FrameSource {
   private cams: { view: ViewId; deviceId: string; cam: OpenCamera; tracker: PoseTracker; filters: FrameFilters; gate: FrameGate }[] = [];
   private lost: (() => void)[] = [];
   private wide: boolean;
-  private constructor(cfg: CameraConfig) { this.views = configViews(cfg); this.wide = !!cfg.wide; }
+  private upper: boolean;
+  private constructor(cfg: CameraConfig) { this.views = configViews(cfg); this.wide = !!cfg.wide; this.upper = cfg.body === 'upper'; }
 
   /** Zoom actually applied per view (null = camera's normal 1×). */
   zoomLevels(): Partial<Record<ViewId, number | null>> {
@@ -41,7 +45,7 @@ export class CameraSource implements FrameSource {
         const deviceId = deviceFor(cfg, view);
         const cam = await openCamera(deviceId, { wide: s.wide });
         cam.onLost(() => s.lost.forEach((cb) => cb()));
-        s.cams.push({ view, deviceId, cam, tracker: await PoseTracker.create(), filters: makeFrameFilters(), gate: new FrameGate() });
+        s.cams.push({ view, deviceId, cam, tracker: await PoseTracker.create(cfg.quality === 'high' ? HEAVY_MODEL : undefined), filters: makeFrameFilters(), gate: new FrameGate() });
       }
     } catch (e) { s.stop(); throw e; }
     return s;
@@ -66,7 +70,7 @@ export class CameraSource implements FrameSource {
       if (c.cam.video.readyState < 2 || !c.gate.isNew(c.cam.video.currentTime)) continue;
       const f = c.tracker.detect(c.cam.video, c.view, t);
       poseCount[c.view] = c.tracker.poseCount;
-      if (f) frames.push(smoothFrame(c.filters, f));
+      if (f) frames.push(smoothFrame(c.filters, this.upper ? hideLegs(f) : f));
     }
     return { frames, poseCount };
   }

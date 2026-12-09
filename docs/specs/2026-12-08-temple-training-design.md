@@ -48,6 +48,7 @@ Chosen A for fastest path to playable. Pose + form-check modules are kept engine
 - (2026-12-09) Live camera preview with in-frame check; 0.5× wide-angle option.
 - (2026-12-09) **Upper-body mode** (head-to-hips framing): punches/slips only, leg checks shown as "needs full body", arm-pump to walk, upper-body stretches; kick exams locked.
 - (2026-12-09) **Stretching is optional** — the game starts in the temple with no required activity; the Morning Ritual is launched from the walk screen.
+- (2026-12-09) **Tracking stability:** pixel-tuned One-Euro smoothing; visibility low-pass + hysteresis; untrusted landmarks held at last good position; hidden limbs never start a strike; optional heavy model ("Tracking quality: High").
 - (2026-12-09) **Controls toggle:** Body (walk in place) / Keyboard & mouse / Gamepad, in setup and in-game Options. Training and sparring always use the camera; it is set up on first use.
 
 ## Design
@@ -107,10 +108,11 @@ Shared: jab, cross, hook, uppercut. Muay Thai: roundhouse kick, teep. Boxing: sl
 Two training modes, chosen when starting a session in a hall (also the default coaching setting for fights):
 
 **Live Coach** — a trainer character speaks mid-session, only about *consistent* faults:
-- A fault is "consistent" when a check fails in **≥ 3 of the last 5** scored attempts of that move (uncertain/unavailable results ignored).
-- The trainer calls it once (spoken + large on-screen text), e.g. "Your guard drops on the jab. Bring the rear hand back to your cheek."
-- Then listens: if the next 3 attempts pass → praise ("That's it. Keep it."); if still failing after 5 more → one follow-up with a different cue; then a 60 s cooldown for that fault.
-- At most one call every 8 s; when several faults are consistent, priority = protective faults first (guard, chin), then power/mechanics (hip turnover, pivot, rotation), then cosmetic (height, extension).
+- A fault is "consistent" when a check fails in **≥ 4 of the last 6** scored attempts of that move (uncertain/unavailable and confidence < 0.7 ignored). *(Tightened 2026-12-09 after playtest: 3/5 fired on tracking noise.)*
+- The trainer calls it once (spoken + large on-screen text) with how often and what was measured, e.g. "Your guard drops on the jab — 4 of your last 6. Your other hand drifts about 55 cm from your face. Bring the rear hand back to your cheek."
+- If attempts repeatedly can't be judged (3 within 20 s), the trainer says it can't see the player instead of guessing (once a minute).
+- Then listens: if the next 3 attempts pass → praise naming what improved; if still failing after 6 more → one follow-up with a different cue; then a 60 s cooldown for that fault.
+- At most one call every 10 s; when several faults are consistent, priority = protective faults first (guard, chin), then power/mechanics (hip turnover, pivot, rotation), then cosmetic (height, extension).
 - A short summary is still shown at the end.
 
 **Review** — silent during training; detailed debrief after:

@@ -69,7 +69,7 @@ export class CameraPreview {
         ctx.lineWidth = Math.max(2, feed.w / 160);
         ctx.lineCap = 'round';
         for (const [a, b] of EDGES) {
-          if (f.vis[a] < 0.3 || f.vis[b] < 0.3) continue;
+          if (f.vis[a] < 0.5 || f.vis[b] < 0.5) continue;
           ctx.beginPath(); ctx.moveTo(f.lm[a].x, f.lm[a].y); ctx.lineTo(f.lm[b].x, f.lm[b].y); ctx.stroke();
         }
       }

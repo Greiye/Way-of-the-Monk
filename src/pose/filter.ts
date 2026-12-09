@@ -31,16 +31,48 @@ export class OneEuroFilter {
   }
 }
 
-export type FrameFilters = OneEuroFilter[];
-export const makeFrameFilters = (minCutoff = 1.5, beta = 0.3): FrameFilters =>
-  Array.from({ length: 33 * 3 }, () => new OneEuroFilter(minCutoff, beta));
+/** Per-landmark smoothing state for one camera. */
+export type FrameFilters = { pos: OneEuroFilter[]; vis: (number | null)[]; on: boolean[]; held: (PoseFrame['lm'][number] | null)[]; lastT: number | null };
 
-export function smoothFrame(filters: FrameFilters, f: PoseFrame): PoseFrame {
+// Tuned for image-pixel coordinates (~640 px wide): beta is per px/s, so webcam jitter
+// (~100–200 px/s) keeps the cutoff low and strikes (>2000 px/s) open it up.
+const XY = { minCutoff: 1.0, beta: 0.02 };
+const Z = { minCutoff: 0.5, beta: 0.01 }; // MediaPipe depth is the noisiest axis
+const VIS_ON = 0.6, VIS_OFF = 0.4, VIS_TAU_MS = 150;
+/** Below this raw visibility MediaPipe is guessing: keep the last trusted position. */
+const TRUST = 0.5;
+
+const newPos = (i: number) => (i % 3 === 2 ? new OneEuroFilter(Z.minCutoff, Z.beta) : new OneEuroFilter(XY.minCutoff, XY.beta));
+export const makeFrameFilters = (): FrameFilters => ({
+  pos: Array.from({ length: 33 * 3 }, (_, i) => newPos(i)),
+  vis: Array(33).fill(null), on: Array(33).fill(false), held: Array(33).fill(null), lastT: null,
+});
+
+/**
+ * Smooths one frame: One-Euro on positions, low-pass + hysteresis on visibility, and
+ * untrusted landmarks are held where they were last seen instead of following MediaPipe's guesses.
+ * Output visibility is >= 0.55 while a landmark is "on" and <= 0.45 while "off", so 0.5 checks are stable.
+ */
+export function smoothFrame(st: FrameFilters, f: PoseFrame): PoseFrame {
   const s = f.t / 1000;
-  return {
-    ...f,
-    lm: f.lm.map((p, i) => ({
-      x: filters[i * 3].filter(p.x, s), y: filters[i * 3 + 1].filter(p.y, s), z: filters[i * 3 + 2].filter(p.z, s),
-    })),
-  };
+  const dt = st.lastT === null ? 1000 : Math.max(1, f.t - st.lastT);
+  st.lastT = f.t;
+  const a = 1 - Math.exp(-dt / VIS_TAU_MS);
+  const lm = f.lm.slice(), vis = f.vis.slice();
+  for (let i = 0; i < f.lm.length; i++) {
+    const raw = f.vis[i] ?? 0;
+    const v = st.vis[i] === null ? raw : st.vis[i]! + (raw - st.vis[i]!) * a;
+    st.vis[i] = v;
+    const wasOn = st.on[i];
+    if (!wasOn && v >= VIS_ON) st.on[i] = true;
+    else if (wasOn && v <= VIS_OFF) st.on[i] = false;
+    if (raw >= TRUST || st.held[i] === null) {
+      if (!wasOn && st.on[i] && st.held[i] !== null) for (let k = 0; k < 3; k++) st.pos[i * 3 + k] = newPos(i * 3 + k); // re-acquired: start fresh
+      const p = f.lm[i];
+      st.held[i] = { x: st.pos[i * 3].filter(p.x, s), y: st.pos[i * 3 + 1].filter(p.y, s), z: st.pos[i * 3 + 2].filter(p.z, s) };
+    }
+    lm[i] = st.held[i]!;
+    vis[i] = st.on[i] ? Math.max(v, 0.55) : Math.min(v, 0.45);
+  }
+  return { ...f, lm, vis };
 }

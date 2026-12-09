@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { calibrate, CalibrationError, unifyStance } from '../camera/calibrate';
-import { bodyOf, configViews, type BodyMode, type CameraConfig } from '../camera/config';
+import { bodyOf, configViews, type BodyMode, type CameraConfig, type TrackingQuality } from '../camera/config';
 import type { CheckResult, MoveId } from '../form/types';
 import type { Attempt, CoachCall } from '../game/coach';
 import { Fight, type FightState } from '../game/combat';
@@ -228,6 +228,7 @@ export class App {
     const wide = h('input', { type: 'checkbox', id: 'wide', checked: !!s.camera?.wide });
     const body = h('select', { id: 'body' }, opt('full', 'Full body — head to feet (all moves)', s.camera?.body !== 'upper'), opt('upper', 'Upper body — head to hips (punches only, arm-pump to walk)', s.camera?.body === 'upper'));
     if (this.params.get('body') === 'upper') body.value = 'upper';
+    const quality = h('select', { id: 'quality' }, opt('standard', 'Standard — faster', s.camera?.quality !== 'high'), opt('high', 'High — steadier tracking, needs a stronger computer', s.camera?.quality === 'high'));
     const coaching = h('select', {}, opt('live', 'Live Coach — trainer speaks mid-session', s.coaching === 'live'), opt('review', 'Review — silent, debrief after', s.coaching === 'review'));
     const sideRow = h('label', {}, 'Side camera ', side);
     const placeRow = h('label', {}, 'Camera position ', placement);
@@ -243,8 +244,8 @@ export class App {
       this.walker = new Walker(TEMPLE_PATHS, 'courtyard', 'fork');
       if (!cams.length) { this.save(); this.showWalk(); return; }
       const cfg: CameraConfig = mode.value === 'two'
-        ? { mode: 'two', front: front.value, side: side.value, wide: wide.checked, body: body.value as BodyMode }
-        : { mode: 'one', placement: placement.value as 'front' | '45', deviceId: front.value, wide: wide.checked, body: body.value as BodyMode };
+        ? { mode: 'two', front: front.value, side: side.value, wide: wide.checked, body: body.value as BodyMode, quality: quality.value as TrackingQuality }
+        : { mode: 'one', placement: placement.value as 'front' | '45', deviceId: front.value, wide: wide.checked, body: body.value as BodyMode, quality: quality.value as TrackingQuality };
       if (cfg.mode === 'two' && cfg.front === cfg.side) { err.textContent = 'Pick two different cameras.'; return; }
       s.camera = cfg; this.save();
       if (s.control !== 'body') { this.source?.stop(); this.source = null; this.cfg = null; this.cals = {}; this.showWalk(); return; }
@@ -257,6 +258,12 @@ export class App {
       h('p', { class: 'hint' }, `${cams.length} camera${cams.length === 1 ? '' : 's'} found. Video stays on this device; only your skeleton is analysed.`),
       h('label', {}, 'Cameras ', mode), placeRow, h('label', {}, 'Front camera ', front), sideRow,
       h('label', {}, 'Framing ', body),
+      h('label', {}, 'Tracking quality ', quality),
+      h('details', { class: 'hint' }, h('summary', {}, 'Tips for steady tracking'), h('ul', {},
+        h('li', {}, 'Light in front of you, not behind (no bright window at your back).'),
+        h('li', {}, 'Clothes that contrast with the wall; avoid baggy sleeves.'),
+        h('li', {}, 'Camera steady at chest height; keep your whole body (or head-to-hips) inside the frame.'),
+        h('li', {}, 'Only you in view.'))),
       h('label', {}, wide, ' Wide angle (0.5×) — stand closer, e.g. phone on a stand'),
     ] : [h('p', { class: 'error' }, camError || 'No camera found.'), h('p', { class: 'hint' }, 'You can still explore with keyboard or gamepad; training needs a camera.'), h('button', { class: 'secondary', onclick: () => location.reload() }, 'Retry camera')];
     panel.replaceChildren(
