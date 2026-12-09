@@ -4,6 +4,8 @@ import { TEMPLE_PATHS, type PathGraph } from './paths';
 export type World = {
   scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer;
   follow(pos: [number, number, number], heading: number, dt: number, opts?: { back?: number; height?: number }): void;
+  /** Over-the-shoulder fight camera: behind and to the side of the player, looking between both fighters. */
+  frameFight(player: [number, number, number], opponent: [number, number, number], dt: number, sway: number): void;
   render(): void; resize(): void;
 };
 
@@ -106,6 +108,17 @@ export function createScene(canvas: HTMLCanvasElement): World {
       camPos.lerp(target, Math.min(1, dt * 4));
       camera.position.copy(camPos);
       look.set(pos[0] + Math.sin(heading) * 3, 1.3, pos[2] + Math.cos(heading) * 3);
+      camera.lookAt(look);
+    },
+    frameFight(p, o, dt, sw) {
+      const dx = o[0] - p[0], dz = o[2] - p[2], len = Math.hypot(dx, dz) || 1;
+      const fx = dx / len, fz = dz / len; // forward (player → opponent)
+      const rx = -fz, rz = fx; // player's right
+      const side = 2.1 + sw * 0.5, back = 2.4, height = 1.6; // ~40° off the line so both fighters and the gap between them show
+      const target = new THREE.Vector3(p[0] - fx * back + rx * side, height, p[2] - fz * back + rz * side);
+      camPos.lerp(target, Math.min(1, dt * 3));
+      camera.position.copy(camPos);
+      look.set(p[0] + dx * 0.5 + rx * sw * 0.1, 1.1, p[2] + dz * 0.5 + rz * sw * 0.1);
       camera.lookAt(look);
     },
     render() {

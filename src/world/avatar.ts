@@ -17,6 +17,8 @@ export class Avatar {
   private torso: THREE.Mesh;
   private head: THREE.Mesh;
   private hands: THREE.Mesh[];
+  private mats: THREE.MeshLambertMaterial[] = [];
+  private flashUntil = 0;
 
   constructor(scene: THREE.Scene, color = 0xe07b28, skin = 0xe8b48a) {
     const m = new THREE.MeshLambertMaterial({ color, flatShading: true });
@@ -26,6 +28,7 @@ export class Avatar {
     this.head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 1), s); this.root.add(this.head);
     const glove = new THREE.MeshLambertMaterial({ color: 0xb5322b, flatShading: true });
     this.hands = [0, 1].map(() => { const h = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), glove); this.root.add(h); return h; });
+    this.mats = [m, s, glove];
     scene.add(this.root);
   }
 
@@ -52,8 +55,22 @@ export class Avatar {
     this.hands[1].position.copy(this.toWorld(f, L.rWrist));
   }
 
-  place(pos: [number, number, number], heading: number): void {
-    this.root.position.set(pos[0], 0, pos[2]);
+  /** 1 = solid. Below 1 the avatar is see-through (so the player can see past themselves). */
+  setOpacity(a: number): void {
+    for (const m of this.mats) { m.transparent = a < 1; m.opacity = a; m.depthWrite = a >= 1; m.needsUpdate = true; }
+  }
+
+  /** Brief red flash, e.g. when hit. Call tick() each frame to clear it. */
+  flash(now: number, ms = 160): void {
+    this.flashUntil = now + ms;
+    for (const m of this.mats) m.emissive.setHex(0x992211);
+  }
+  tick(now: number): void {
+    if (this.flashUntil && now > this.flashUntil) { this.flashUntil = 0; for (const m of this.mats) m.emissive.setHex(0x000000); }
+  }
+
+  place(pos: [number, number, number], heading: number, lift = 0): void {
+    this.root.position.set(pos[0], lift, pos[2]);
     this.root.rotation.y = heading - Math.PI;
   }
 }

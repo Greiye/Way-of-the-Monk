@@ -57,3 +57,48 @@ describe('dummy', () => {
     expect(s.phase).toBe('idle'); expect(s.playerHp).toBe(100); expect(s.damageDealt).toBe(300);
   });
 });
+
+describe('sparring feel', () => {
+  it('stepping off the line at impact evades', async () => {
+    const { Fight } = await import('../../src/game/combat');
+    const f = new Fight({ opponent: { name: 'o', hp: 60, attackEveryMs: 1000, telegraphMs: 500, damage: 10 }, playerHp: 100 });
+    f.setLateralGap(0.5);
+    f.tick(0); f.tick(1000); const s = f.tick(1600);
+    expect(s.lastEvent).toBe('evaded'); expect(s.playerHp).toBe(100);
+  });
+  it('a small shuffle does not evade', async () => {
+    const { Fight } = await import('../../src/game/combat');
+    const f = new Fight({ opponent: { name: 'o', hp: 60, attackEveryMs: 1000, telegraphMs: 500, damage: 10 }, playerHp: 100 });
+    f.setLateralGap(0.2);
+    f.tick(0); f.tick(1000);
+    expect(f.tick(1600).lastEvent).not.toBe('evaded');
+  });
+  it('landed strikes are reported for hit effects', async () => {
+    const { Fight } = await import('../../src/game/combat');
+    const f = new Fight({ opponent: { name: 'o', hp: 60, attackEveryMs: 4000, telegraphMs: 900, damage: 8 }, playerHp: 100 });
+    f.onStrike('jab', 1, 0);
+    const s = f.tick(10);
+    expect(s.hits).toBe(1); expect(s.lastHit).toEqual({ move: 'jab', damage: 4 }); expect(s.oppHp).toBe(56);
+  });
+});
+
+describe('opponent movement', () => {
+  it('moves around within range, in and out and side to side', async () => {
+    const { opponentPlacement, OPP_RANGE } = await import('../../src/game/opponentMotion');
+    const ps = Array.from({ length: 300 }, (_, i) => opponentPlacement(i * 100, 'idle', 0));
+    const d = ps.map((p) => p.distance), lat = ps.map((p) => p.lateral);
+    expect(Math.min(...d)).toBeGreaterThanOrEqual(OPP_RANGE.near - 0.1);
+    expect(Math.max(...d)).toBeLessThanOrEqual(OPP_RANGE.far);
+    expect(Math.max(...d) - Math.min(...d)).toBeGreaterThan(0.3);
+    expect(Math.max(...lat) - Math.min(...lat)).toBeGreaterThan(0.4);
+  });
+  it('closes in to attack', async () => {
+    const { opponentPlacement, OPP_RANGE } = await import('../../src/game/opponentMotion');
+    expect(opponentPlacement(5000, 'telegraph', 700).distance).toBeCloseTo(OPP_RANGE.near, 1);
+    expect(opponentPlacement(5000, 'attack', 0).distance).toBeLessThan(OPP_RANGE.near);
+  });
+  it('camera sway takes 10 s each way', async () => {
+    const { sway } = await import('../../src/game/opponentMotion');
+    expect(sway(0)).toBeCloseTo(0); expect(sway(5000)).toBeCloseTo(1); expect(sway(15000)).toBeCloseTo(-1); expect(sway(20000)).toBeCloseTo(0);
+  });
+});
