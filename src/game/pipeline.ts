@@ -1,8 +1,10 @@
-import type { CameraConfig } from '../camera/config';
+import { bodyOf, type CameraConfig } from '../camera/config';
 import { evaluateStrike, type StrikeEvaluation } from '../form/evaluate';
 import type { Calibration, PoseFrame, ViewId } from '../pose/types';
 import { classifyStrike } from '../strikes/classify';
 import { StrikeSegmenter } from '../strikes/segmenter';
+import { movesFor } from '../styles';
+import type { MoveId } from '../form/types';
 import type { StylePack } from '../styles/types';
 import { LiveCoach, type Attempt, type CoachCall } from './coach';
 import { buildDebrief, type Debrief } from './debrief';
@@ -19,12 +21,14 @@ export class TrainingPipeline {
   readonly attempts: Attempt[] = [];
   private seg: StrikeSegmenter;
   private coach: LiveCoach | null;
+  private moves: MoveId[];
 
   constructor(private o: PipelineOpts) {
     const cal = o.cals[primaryView(o.cfg)];
     if (!cal) throw new Error('Primary camera is not calibrated');
     this.seg = new StrikeSegmenter(cal);
     this.coach = o.coaching === 'live' ? new LiveCoach() : null;
+    this.moves = movesFor(o.style, bodyOf(o.cfg));
   }
 
   push(f: PoseFrame): PipelineEvent[] {
@@ -32,7 +36,7 @@ export class TrainingPipeline {
     if (!w) return [];
     const cal = this.o.cals[primaryView(this.o.cfg)]!;
     const c = classifyStrike(w, cal);
-    if (!c || !this.o.style.moves.includes(c.move)) return [];
+    if (!c || !this.moves.includes(c.move)) return [];
     const evaluation = evaluateStrike(w, c.move, this.o.cfg, this.o.cals);
     const attempt: Attempt = { t: w.tPeak, move: c.move, results: evaluation.results, score: evaluation.score, window: { t0: w.t0, t1: w.t1 } };
     const judged = !w.lowVis && evaluation.results.some((r) => r.status === 'pass' || r.status === 'warn' || r.status === 'fail');

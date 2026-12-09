@@ -89,14 +89,15 @@ export class SimSource implements FrameSource {
   private cache = new Map<string, PoseFrame[]>();
   private lastT: number | null = null;
   private stance: Stance = 'orthodox';
-  constructor(cfg: CameraConfig) { this.views = configViews(cfg); }
+  private upperOnly: boolean;
+  constructor(cfg: CameraConfig) { this.views = configViews(cfg); this.upperOnly = cfg.body === 'upper'; }
 
   play(items: SimItem[], t: number) { this.playlist = items; this.idx = 0; this.itemStart = t; }
   current(): SynthSeq { return this.playlist[this.idx].seq; }
 
   private frames(item: SimItem, view: ViewId): PoseFrame[] {
     const k = `${item.seq}|${item.stance ?? this.stance}|${view}`;
-    if (!this.cache.has(k)) this.cache.set(k, synth(item.seq, { view, stance: item.stance ?? this.stance, seconds: 3 }));
+    if (!this.cache.has(k)) this.cache.set(k, synth(item.seq, { view, stance: item.stance ?? this.stance, seconds: 3, upperOnly: this.upperOnly }));
     return this.cache.get(k)!;
   }
 

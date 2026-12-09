@@ -1,3 +1,4 @@
+import type { BodyMode } from '../camera/config';
 import { framingStatus } from '../camera/framing';
 import type { PoseFrame, ViewId } from '../pose/types';
 import { h } from './dom';
@@ -13,6 +14,7 @@ export class CameraPreview {
   private tiles = new Map<ViewId, { box: HTMLElement; canvas: HTMLCanvasElement; label: HTMLElement }>();
   private toggle: HTMLButtonElement;
   private shown: boolean;
+  private body: BodyMode = 'full';
 
   constructor(shown: boolean, private onToggle: (shown: boolean) => void) {
     this.shown = shown;
@@ -33,6 +35,8 @@ export class CameraPreview {
       this.tiles.set(v, { box, canvas, label });
     }
   }
+
+  setBody(body: BodyMode) { this.body = body; }
 
   /** Large = calibration (big, can't be hidden); small = corner picture-in-picture. */
   setLarge(large: boolean) { this.el.classList.toggle('large', large); }
@@ -59,7 +63,7 @@ export class CameraPreview {
       ctx.setTransform(-1, 0, 0, 1, feed.w, 0); // mirror, like a selfie view
       if (feed.video && feed.video.readyState >= 2) ctx.drawImage(feed.video, 0, 0, feed.w, feed.h);
       else { ctx.fillStyle = '#2b1d14'; ctx.fillRect(0, 0, feed.w, feed.h); }
-      const st = framingStatus(f, feed.w, feed.h);
+      const st = framingStatus(f, feed.w, feed.h, this.body);
       if (f) {
         ctx.strokeStyle = st.ok ? '#5fd17a' : '#ff6b5e';
         ctx.lineWidth = Math.max(2, feed.w / 160);

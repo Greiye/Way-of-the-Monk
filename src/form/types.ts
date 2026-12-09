@@ -15,5 +15,7 @@ export type FormCheck = {
   id: CheckId;
   moves: MoveId[];
   cue: string;
+  /** Reads leg landmarks: unavailable in upper-body mode. */
+  needsLegs?: boolean;
   run(frames: PoseFrame[], ctx: CheckContext): { status: 'pass' | 'warn' | 'fail'; confidence: number; value: number };
 };

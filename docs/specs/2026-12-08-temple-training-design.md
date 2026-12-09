@@ -45,6 +45,10 @@ Chosen A for fastest path to playable. Pose + form-check modules are kept engine
 - Approach A.
 - Multi-discipline: Muay Thai, Boxing, Taekwondo and other webcam-viable styles. First slice = Muay Thai + Boxing.
 - Steering = point at forks (path network).
+- (2026-12-09) Live camera preview with in-frame check; 0.5× wide-angle option.
+- (2026-12-09) **Upper-body mode** (head-to-hips framing): punches/slips only, leg checks shown as "needs full body", arm-pump to walk, upper-body stretches; kick exams locked.
+- (2026-12-09) **Stretching is optional** — the game starts in the temple with no required activity; the Morning Ritual is launched from the walk screen.
+- (2026-12-09) **Controls toggle:** Body (walk in place) / Keyboard & mouse / Gamepad, in setup and in-game Options. Training and sparring always use the camera; it is set up on first use.
 
 ## Design
 

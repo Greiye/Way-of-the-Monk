@@ -1,10 +1,9 @@
-import { JOG_MIN_CADENCE_SPM, STEP_MIN_KNEE_LIFT } from '../config/thresholds';
+import { ARM_PUMP_MIN_LIFT, JOG_MIN_CADENCE_SPM, STEP_MIN_KNEE_LIFT } from '../config/thresholds';
 import { L, type PoseFrame } from '../pose/types';
 
 export type Gait = 'idle' | 'walk' | 'jog';
 export type StepState = { steps: number; cadence: number; gait: Gait };
 
-const RELEASE = STEP_MIN_KNEE_LIFT / 2;
 const KICK_LIFT = 0.75;
 const PAIR_WINDOW_MS = 1500;
 const IDLE_MS = 1500;
@@ -15,6 +14,10 @@ const CADENCE_WINDOW_MS = 4000;
  * A lone lift (e.g. a kick) is never counted: a lift only counts once the
  * other knee follows within 1.5 s.
  */
+export type StepSignal = { signal(f: PoseFrame): number; minLift: number; kickLift: number };
+
+const KNEES: StepSignal = { signal: (f) => f.lm[L.rKnee].y - f.lm[L.lKnee].y, minLift: STEP_MIN_KNEE_LIFT, kickLift: KICK_LIFT };
+
 export class StepDetector {
   private side: 'L' | 'R' | null = null;
   private pending: { side: 'L' | 'R'; t: number } | null = null;
@@ -24,16 +27,18 @@ export class StepDetector {
   private base = 0;
   private times: number[] = [];
   steps = 0;
+  constructor(private sig: StepSignal = KNEES) {}
 
   update(f: PoseFrame): StepState {
-    const raw = f.lm[L.rKnee].y - f.lm[L.lKnee].y; // > 0: left knee higher
+    const { minLift, kickLift } = this.sig, release = minLift / 2;
+    const raw = this.sig.signal(f); // > 0: left side higher
     const d = raw - this.base;
-    if (Math.abs(d) > KICK_LIFT) this.kick = true;
+    if (Math.abs(d) > kickLift) this.kick = true;
     if (this.side === null) {
-      if (Math.abs(d) < RELEASE) { this.base += (raw - this.base) * 0.02; this.kick = false; }
-      if (d > STEP_MIN_KNEE_LIFT) this.side = 'L';
-      else if (d < -STEP_MIN_KNEE_LIFT) this.side = 'R';
-    } else if (Math.abs(d) < RELEASE) {
+      if (Math.abs(d) < release) { this.base += (raw - this.base) * 0.02; this.kick = false; }
+      if (d > minLift) this.side = 'L';
+      else if (d < -minLift) this.side = 'R';
+    } else if (Math.abs(d) < release) {
       if (!this.kick) this.onLift(this.side, f.t);
       this.side = null;
       this.kick = false;
@@ -61,4 +66,9 @@ export class StepDetector {
   }
 
   private count(t: number) { this.steps++; this.lastStepT = t; this.times.push(t); }
+}
+
+/** Upper-body mode: running-style arm pumps (alternating wrist lifts) count as steps. */
+export class ArmSwingDetector extends StepDetector {
+  constructor() { super({ signal: (f) => f.lm[L.rWrist].y - f.lm[L.lWrist].y, minLift: ARM_PUMP_MIN_LIFT, kickLift: Infinity }); }
 }

@@ -5,11 +5,14 @@ import { L, type PoseFrame, type Stance, type Vec3, type ViewId } from '../pose/
 export type SynthSeq =
   | 'stance' | 'walk' | 'jog' | 'jab' | 'cross' | 'hook' | 'uppercut' | 'roundhouse' | 'teep' | 'slip'
   | 'point-left' | 'point-right' | 'squat-hold' | 'hamstring-hold' | 'quad-hold' | 'cossack-hold'
-  | 'guard-drop-jab' | 'lean-back-roundhouse' | 'no-pivot-roundhouse' | 'lift-teep' | 'empty';
+  | 'guard-drop-jab' | 'lean-back-roundhouse' | 'no-pivot-roundhouse' | 'lift-teep' | 'empty'
+  | 'arm-pump' | 'reach-hold' | 'shoulder-hold' | 'side-bend-hold';
 
 export type SynthOpts = {
   view?: ViewId; stance?: Stance; fps?: number; noise?: number;
   dropLimb?: 'leftLeg' | 'rightLeg'; seconds?: number; holdMs?: number; t0?: number;
+  /** Upper-body framing: legs are below the image and untracked. */
+  upperOnly?: boolean;
 };
 
 type Pose = Vec3[];
@@ -173,6 +176,42 @@ function cossackPose(): Pose {
   });
 }
 
+/** Both arms straight overhead. */
+function reachPose(): Pose {
+  const p = standing();
+  return set(p, { [L.lElbow]: v(0.2, -1.55, 0.02), [L.lWrist]: v(0.12, -2.0, 0.04), [L.rElbow]: v(-0.2, -1.55, 0.02), [L.rWrist]: v(-0.12, -2.0, 0.04) });
+}
+/** Left arm pulled across the chest toward the right shoulder (mirror for the right arm). */
+function shoulderPose(): Pose {
+  const p = standing();
+  return set(p, { [L.lElbow]: v(-0.05, -0.85, 0.3), [L.lWrist]: v(-0.45, -0.95, 0.2), [L.rElbow]: v(-0.2, -0.8, 0.2), [L.rWrist]: v(-0.05, -0.85, 0.32) });
+}
+/** Upper body tilted toward the player's left, right arm overhead (mirror for the right). */
+function sideBendPose(): Pose {
+  const p = standing();
+  const a = (25 * Math.PI) / 180;
+  UPPER.forEach((i) => { const q = p[i], hgt = -q.y; p[i] = v(q.x * Math.cos(a) + hgt * Math.sin(a), -(hgt * Math.cos(a) - q.x * Math.sin(a)), q.z); });
+  return set(p, { [L.rElbow]: v(0.05, -1.6, 0), [L.rWrist]: v(0.35, -1.9, 0) });
+}
+/** Running-style arm pump in place: wrists alternate between hip and shoulder height. */
+function armPump(cadence: number, seconds: number): Key[] {
+  const k: Key[] = [];
+  const stepT = 60 / cadence;
+  const base = () => set(standing(), { [L.lElbow]: v(0.27, -0.6, 0.1), [L.lWrist]: v(0.25, -0.65, 0.35), [L.rElbow]: v(-0.27, -0.6, 0.1), [L.rWrist]: v(-0.25, -0.65, 0.35) });
+  for (let i = 0, t = 0; t <= seconds; i++, t += stepT) {
+    const up = base();
+    const [el, wr] = i % 2 === 0 ? [L.lElbow, L.lWrist] : [L.rElbow, L.rWrist];
+    shift(up, v(0, -0.15, 0.1), [el]); shift(up, v(0, -0.45, 0.05), [wr]);
+    const down = base();
+    const [el2, wr2] = i % 2 === 0 ? [L.rElbow, L.rWrist] : [L.lElbow, L.lWrist];
+    shift(down, v(0, 0.15, -0.15), [el2]); shift(down, v(0, 0.35, -0.2), [wr2]);
+    for (const j of [el2, wr2]) up[j] = down[j];
+    k.push({ at: t, pose: base() }, { at: t + stepT * 0.5, pose: fillDerived(up) });
+  }
+  k.push({ at: seconds, pose: base() });
+  return k;
+}
+
 function gait(cadence: number, seconds: number, lift: number): Key[] {
   const k: Key[] = [];
   const stepT = 60 / cadence;
@@ -216,6 +255,10 @@ function keys(seq: SynthSeq, o: SynthOpts): Key[] {
     case 'hamstring-hold': return hold(hamstringPose(), o.seconds ?? 32);
     case 'quad-hold': return hold(quadPose(), o.seconds ?? 22);
     case 'cossack-hold': return hold(cossackPose(), o.seconds ?? 22);
+    case 'arm-pump': return armPump(110, o.seconds ?? 4);
+    case 'reach-hold': return hold(reachPose(), o.seconds ?? 22);
+    case 'shoulder-hold': return hold(shoulderPose(), o.seconds ?? 22);
+    case 'side-bend-hold': return hold(sideBendPose(), o.seconds ?? 22);
   }
 }
 
@@ -268,6 +311,7 @@ export function synth(seq: SynthSeq, opts: SynthOpts = {}): PoseFrame[] {
     });
     const vis: number[] = lm.map(() => (seq === 'empty' ? 0 : 1));
     if (opts.dropLimb) LEGS[opts.dropLimb].forEach((j) => (vis[j] = 0.1));
+    if (opts.upperOnly) for (let j = 25; j <= 32; j++) { vis[j] = 0.05; lm[j] = v(lm[j].x, SIM_FRAME.h + 40 + j, lm[j].z); }
     out.push({ t: t0 + (i * 1000) / fps, view, lm, vis });
   }
   return out;
