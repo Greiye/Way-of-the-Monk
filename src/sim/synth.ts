@@ -13,6 +13,11 @@ export type SynthOpts = {
   dropLimb?: 'leftLeg' | 'rightLeg'; seconds?: number; holdMs?: number; t0?: number;
   /** Upper-body framing: legs are below the image and untracked. */
   upperOnly?: boolean;
+  /**
+   * Webcam-like tracking trouble on these landmarks: visibility wanders across the 0.5 line
+   * and, while low, the reported position jumps around (as MediaPipe guesses).
+   */
+  flicker?: number[];
 };
 
 type Pose = Vec3[];
@@ -312,6 +317,13 @@ export function synth(seq: SynthSeq, opts: SynthOpts = {}): PoseFrame[] {
     const vis: number[] = lm.map(() => (seq === 'empty' ? 0 : 1));
     if (opts.dropLimb) LEGS[opts.dropLimb].forEach((j) => (vis[j] = 0.1));
     if (opts.upperOnly) for (let j = 25; j <= 32; j++) { vis[j] = 0.05; lm[j] = v(lm[j].x, SIM_FRAME.h + 40 + j, lm[j].z); }
+    if (opts.flicker) {
+      const phase = Math.sin(i * 0.9) + Math.sin(i * 2.3) * 0.6; // wanders across the line several times a second
+      for (const j of opts.flicker) {
+        vis[j] = 0.5 + phase * 0.25 + rnd() * 0.2;
+        if (vis[j] < 0.5) lm[j] = v(lm[j].x + rnd() * 0.8 * SCALE, lm[j].y + rnd() * 0.8 * SCALE, lm[j].z + rnd() * SCALE);
+      }
+    }
     out.push({ t: t0 + (i * 1000) / fps, view, lm, vis });
   }
   return out;
