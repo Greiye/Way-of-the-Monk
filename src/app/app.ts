@@ -5,6 +5,7 @@ import { bodyOf, configViews, type BodyMode, type CameraConfig, type TrackingQua
 import type { CheckResult, MoveId } from '../form/types';
 import type { Attempt, CoachCall } from '../game/coach';
 import { Fight, type FightState } from '../game/combat';
+import { opponentPlacement, sway } from '../game/opponentMotion';
 import type { Debrief } from '../game/debrief';
 import { speak } from '../game/feedback';
 import { primaryView, TrainingPipeline } from '../game/pipeline';
@@ -12,8 +13,8 @@ import { addHistory, awardSteps, awardStrike, ExamSession, loadProgress, savePro
 import { SkeletonRecorder } from '../game/recorder';
 import { PointDetector } from '../motion/pointing';
 import { ArmSwingDetector, StepDetector } from '../motion/steps';
-import { normalizeFrame } from '../pose/geometry';
-import type { Calibration, PoseFrame, ViewId } from '../pose/types';
+import { hipMid, normalizeFrame } from '../pose/geometry';
+import { L, type Calibration, type PoseFrame, type ViewId } from '../pose/types';
 import { CAMERA_MESSAGES, CameraError, listCameras } from '../runtime/cameras';
 import { PRESENCE_MESSAGES, presenceState, type Presence } from '../runtime/presence';
 import { synth, type SynthSeq } from '../sim/synth';
@@ -563,9 +564,17 @@ export class App {
     const showCue = (text: string, sub = '') => { cue.innerHTML = ''; cue.append(text, ...(sub ? [h('small', {}, sub)] : [])); cue.style.display = ''; cueUntil = this.now() + 5000 * this.speed; };
 
     this.avatar.place([hall.playerSpot.x, 0, hall.playerSpot.z], hall.facing);
+    this.avatar.setOpacity(0.45);
     this.opponent.root.visible = mode === 'spar';
-    this.opponent.place([hall.opponentSpot.x, 0, hall.opponentSpot.z], 0);
     this.opponent.setPose(guardPose());
+    // positions in metres: x sideways (world), z along the hall; the player shuffles sideways, the opponent moves around
+    const baseX = hall.playerSpot.x, playerZ = hall.playerSpot.z;
+    let playerLat = 0, stepTarget = 0, keyStep = 0, oppKnock = 0, lastHits = 0, phaseStart = this.now(), lastPhase = 'idle';
+    const neutralHipX = this.cfg ? hipMid(this.primaryCal().neutral).x : 0;
+    const viewK = this.cfg && primaryView(this.cfg) === '45' ? Math.SQRT1_2 : 1;
+    const hpBars = h('div', { class: 'hpbars' });
+    const hitFx = h('div', { class: 'hitfx' });
+    const showHit = (text: string) => { const el = h('div', {}, text); hitFx.append(el); setTimeout(() => el.remove(), 900); };
     this.simPlay(this.body === 'upper' ? SIM_FIGHT[style.id].filter((q) => !/roundhouse|teep/.test(q)) : SIM_FIGHT[style.id]);
 
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') end(); };
@@ -574,6 +583,7 @@ export class App {
       if (ended) return;
       ended = true;
       window.removeEventListener('keydown', onKey);
+      this.avatar.setOpacity(1);
       let examResult: { passed: boolean; newRank?: string } | null = null;
       if (examS) {
         const s = fight.tick(this.now());
@@ -601,7 +611,11 @@ export class App {
       onFrame: (f) => {
         if (resting || ended) return;
         const pv = primaryView(this.cfg!);
-        if (f.view === pv) { const n = this.norm(f); this.avatar.setPose(this.legs(n)); fight.onPose(n, f.t); }
+        if (f.view === pv) {
+          const n = this.norm(f); this.avatar.setPose(this.legs(n)); fight.onPose(n, f.t);
+          // sideways step = hips moving across the image (image x grows toward the player's left = world −x)
+          if (pv !== 'side' && f.vis[L.lHip] >= 0.5 && f.vis[L.rHip] >= 0.5) stepTarget = Math.max(-0.9, Math.min(0.9, -((hipMid(f).x - neutralHipX) / this.primaryCal().torso / viewK) * 0.52));
+        }
         for (const ev of pipeline.push(f)) {
           if (!ev.counted) { if (ev.evaluation.cue) showCue(ev.evaluation.cue); continue; }
           awardStrike(this.progress, style.id, ev.attempt.score);
@@ -626,6 +640,27 @@ export class App {
       onTick: (t, dt) => {
         if (ended) return;
         const s = fight.tick(t);
+        if (s.phase !== lastPhase) { lastPhase = s.phase; phaseStart = t; }
+        if (this.control !== 'body') {
+          const i = this.intent();
+          if (i.left) keyStep = Math.max(-0.7, keyStep - 0.35);
+          if (i.right) keyStep = Math.min(0.7, keyStep + 0.35);
+        }
+        playerLat += (stepTarget + keyStep - playerLat) * Math.min(1, dt * 8);
+        const opp = opponentPlacement(t, s.phase, t - phaseStart, playerLat);
+        oppKnock *= Math.exp(-dt * 5);
+        if (s.hits > lastHits) {
+          lastHits = s.hits;
+          if (s.lastHit) showHit(`${MOVE_NAMES[s.lastHit.move]} −${Math.round(s.lastHit.damage)}`);
+          if (this.opponent.root.visible) { oppKnock = 0.18; this.opponent.flash(t); }
+        }
+        this.opponent.tick(t);
+        const pPos: [number, number, number] = [baseX + playerLat, 0, playerZ];
+        const oPos: [number, number, number] = [baseX + opp.lateral, 0, playerZ - opp.distance - oppKnock];
+        if (mode !== 'spar' && !this.opponent.root.visible) { oPos[0] = hall.dummy.position.x + hall.group.position.x; oPos[2] = hall.dummy.position.z + hall.group.position.z; }
+        this.avatar.place(pPos, Math.atan2(oPos[0] - pPos[0], oPos[2] - pPos[2]));
+        if (this.opponent.root.visible) this.opponent.place(oPos, Math.atan2(pPos[0] - oPos[0], pPos[2] - oPos[2]), opp.bob);
+        fight.setLateralGap(pPos[0] - oPos[0]);
         const inRound = t - roundStart;
         if (!resting && inRound >= roundMs && mode !== 'exam') {
           if (round >= rounds) return end();
@@ -644,9 +679,12 @@ export class App {
         const fightLine = this.opponent.root.visible ? `You ${Math.max(0, Math.round(s.playerHp))} · ${oppName} ${Math.max(0, Math.round(s.oppHp))}` : `Damage ${Math.round(s.damageDealt)}`;
         hud.innerHTML = `${style.name} · ${mode === 'train' ? 'Bag work' : mode === 'spar' ? 'Sparring' : 'Exam'} · ${coaching === 'live' ? 'Live Coach' : 'Review'}<br>`
           + `${mode === 'exam' ? '' : `Round ${round}/${rounds} · ${resting ? 'Rest ' : ''}${mmss}<br>`}${fightLine}<br>Strikes ${pipeline.attempts.length}`;
-        this.followHall(hall, dt);
+        const bar2 = (label: string, v: number, max: number, cls: string) => h('div', { class: `hp ${cls}` }, h('span', {}, label), h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${Math.max(0, Math.min(100, (v / max) * 100))}%` })));
+        if (this.opponent.root.visible) hpBars.replaceChildren(bar2('You', s.playerHp, 100, 'me'), bar2(oppName, s.oppHp, 60, 'them'));
+        else hpBars.replaceChildren();
+        this.world.frameFight(pPos, oPos, dt, sway(t));
       },
-    }, hud, warn, cue, examPanel, endBtn);
+    }, hud, hpBars, hitFx, warn, cue, examPanel, endBtn);
   }
 
   // ───────────────────────── debrief ─────────────────────────
