@@ -1,4 +1,4 @@
-import { synth, type SynthSeq } from './synth';
+import { synth, SIM_FRAME, type SynthSeq } from './synth';
 import { angle, dist2d, normalizeFrame, torsoLength } from '../../src/pose/geometry';
 import { L } from '../../src/pose/types';
 
@@ -37,7 +37,7 @@ describe('synth', () => {
 
   it('southpaw mirrors the lead foot', () => {
     const o = synth('stance')[0], s = synth('stance', { stance: 'southpaw' })[0];
-    expect(o.lm[L.lAnkle].x).toBeCloseTo(640 - s.lm[L.rAnkle].x);
+    expect(o.lm[L.lAnkle].x).toBeCloseTo(SIM_FRAME.w - s.lm[L.rAnkle].x);
   });
 
   it('dropLimb lowers visibility on that leg', () => {

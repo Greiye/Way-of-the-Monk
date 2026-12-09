@@ -17,7 +17,7 @@ export type Progress = {
   lifetimeSteps: number;
   streak: { last: string; days: number };
   history: DebriefSummary[];
-  settings: { stance: Stance; voice: boolean; coaching: CoachingMode; disclaimerAccepted: boolean; camera?: CameraConfig };
+  settings: { stance: Stance; voice: boolean; coaching: CoachingMode; disclaimerAccepted: boolean; camera?: CameraConfig; preview?: boolean };
 };
 
 export function defaultProgress(): Progress {

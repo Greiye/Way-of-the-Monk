@@ -25,6 +25,7 @@ import { JOG_SPEED, TEMPLE_PATHS, WALK_SPEED, Walker } from '../world/paths';
 import { attackPose, guardPose, lerpPose, telegraphPose } from '../world/poses';
 import { createScene, type World } from '../world/scene';
 import { bar, h } from '../ui/dom';
+import { CameraPreview } from '../ui/preview';
 import { CameraSource, SimSource, type FrameSource, type SimItem } from './sources';
 
 type Screen = 'setup' | 'calibrate' | 'ritual' | 'walk' | 'hall' | 'fight' | 'debrief' | 'replay';
@@ -66,6 +67,8 @@ export class App {
   private pauseEl: HTMLElement | null = null;
   private pausedSince: number | null = null;
   private loopError = false;
+  private preview: CameraPreview;
+  private lastByView: Partial<Record<ViewId, PoseFrame>> = {};
 
   constructor(root: HTMLElement) {
     const loaded = loadProgress();
@@ -73,7 +76,8 @@ export class App {
     root.innerHTML = '';
     const canvas = h('canvas', { id: 'world' });
     this.ui = h('div', { id: 'ui' });
-    root.append(canvas, this.ui);
+    this.preview = new CameraPreview(this.progress.settings.preview !== false, (shown) => { this.progress.settings.preview = shown; this.save(); });
+    root.append(canvas, this.ui, this.preview.el);
     this.world = createScene(canvas);
     this.halls = { 'muay-thai': buildHall(this.world.scene, STYLES['muay-thai']), boxing: buildHall(this.world.scene, STYLES.boxing) };
     this.avatar = new Avatar(this.world.scene);
@@ -107,7 +111,8 @@ export class App {
     if (this.source && this.cfg) {
       const { frames, poseCount } = this.source.poll(t);
       const pv = primaryView(this.cfg);
-      for (const f of frames) if (f.view === pv) this.lastPrimary = f;
+      for (const f of frames) { this.lastByView[f.view] = f; if (f.view === pv) this.lastPrimary = f; }
+      this.drawPreview(t);
       this.presence = presenceState(poseCount[pv] ?? (frames.length ? 1 : 0), frames.some((f) => f.view === pv) ? this.lastPrimary : null);
       const paused = this.cameraLost || (this.handler.pausable && this.presence !== 'ok');
       this.showPause(paused ? (this.cameraLost ? CAMERA_MESSAGES.lost : PRESENCE_MESSAGES[this.presence as Exclude<Presence, 'ok'>]) : null);
@@ -121,6 +126,17 @@ export class App {
     if (this.screen !== 'replay') this.world.render();
   }
 
+  private drawPreview(t: number) {
+    if (!this.source) return;
+    const feeds: Parameters<CameraPreview['draw']>[0] = {}, frames: Parameters<CameraPreview['draw']>[1] = {};
+    for (const v of this.source.views) {
+      feeds[v] = this.source.feed(v);
+      const f = this.lastByView[v];
+      frames[v] = f && t - f.t < 500 ? f : null; // stale = nobody tracked
+    }
+    this.preview.draw(feeds, frames);
+  }
+
   private async tryReconnect() {
     if (!this.source || !this.cameraLost) return;
     if (await this.source.reconnect()) { this.cameraLost = false; this.toast('Camera reconnected.'); }
@@ -131,6 +147,8 @@ export class App {
     this.handler = handler;
     this.ui.replaceChildren(...panel);
     this.ui.dataset.screen = screen;
+    this.preview.setVisible(!!this.source && screen !== 'setup' && screen !== 'replay');
+    this.preview.setLarge(screen === 'calibrate');
     this.pauseEl = null;
   }
 
@@ -202,6 +220,8 @@ export class App {
         this.source?.stop();
         const src = this.sim ? new SimSource(cfg) : await CameraSource.open(cfg);
         this.source = src;
+        this.lastByView = {};
+        this.preview.setViews(src.views);
         if (cfg.wide && src instanceof CameraSource && Object.values(src.zoomLevels()).some((z) => z === null)) {
           this.toast('This camera can\'t zoom out to 0.5× here. If your phone lists an ultra-wide camera, pick that one instead.');
         }
@@ -253,7 +273,7 @@ export class App {
           msg.textContent = e instanceof CalibrationError ? e.message : String(e);
         }
       },
-    }, h('div', { class: 'panel center' }, h('h2', {}, 'Calibration'), status, h('p', { class: 'hint' }, views.length > 1 ? 'Both cameras must see you.' : ''), msg));
+    }, h('div', { class: 'panel side' }, h('h2', {}, 'Calibration'), status, h('p', { class: 'hint' }, 'Use the camera view to get your whole body inside the frame — the border turns green when you are.'), h('p', { class: 'hint' }, views.length > 1 ? 'Both cameras must see you.' : ''), msg));
   }
 
   // ───────────────────────── ritual ─────────────────────────

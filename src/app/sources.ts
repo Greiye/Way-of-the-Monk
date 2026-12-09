@@ -3,7 +3,8 @@ import { makeFrameFilters, smoothFrame, type FrameFilters } from '../pose/filter
 import type { PoseFrame, Stance, ViewId } from '../pose/types';
 import { openCamera, type OpenCamera } from '../runtime/cameras';
 import { PoseTracker } from '../runtime/landmarker';
-import { synth, type SynthSeq } from '../sim/synth';
+import { SIM_FRAME, synth, type SynthSeq } from '../sim/synth';
+import type { PreviewFeed } from '../ui/preview';
 import { FrameGate } from './frameGate';
 
 export type Poll = { frames: PoseFrame[]; poseCount: Partial<Record<ViewId, number>> };
@@ -13,6 +14,8 @@ export interface FrameSource {
   onLost(cb: () => void): void;
   /** Try to reopen lost cameras; resolves true when every camera is live again. */
   reconnect(): Promise<boolean>;
+  /** What the camera preview shows for a view. */
+  feed(view: ViewId): PreviewFeed | undefined;
   stop(): void;
 }
 
@@ -67,6 +70,10 @@ export class CameraSource implements FrameSource {
     }
     return { frames, poseCount };
   }
+  feed(view: ViewId): PreviewFeed | undefined {
+    const c = this.cams.find((x) => x.view === view);
+    return c ? { video: c.cam.video, w: c.cam.video.videoWidth, h: c.cam.video.videoHeight } : undefined;
+  }
   onLost(cb: () => void) { this.lost.push(cb); }
   stop() { this.cams.forEach((c) => { c.cam.stop(); c.tracker.close(); }); }
 }
@@ -110,6 +117,7 @@ export class SimSource implements FrameSource {
     }
     return { frames: out, poseCount: Object.fromEntries(this.views.map((v) => [v, 1])) };
   }
+  feed(): PreviewFeed { return { video: null, ...SIM_FRAME }; }
   onLost() {}
   async reconnect() { return true; }
   stop() {}

@@ -14,7 +14,9 @@ export type SynthOpts = {
 
 type Pose = Vec3[];
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
-const SCALE = 200, CX = 320, CY = 250;
+/** Virtual camera image the simulated player is drawn into. */
+export const SIM_FRAME = { w: 720, h: 600 };
+const SCALE = 200, CX = 360, CY = 300;
 
 function blank(): Pose { return Array.from({ length: 33 }, () => v(0, 0, 0)); }
 function clone(p: Pose): Pose { return p.map((q) => ({ ...q })); }

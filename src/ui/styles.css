@@ -31,3 +31,23 @@ table { border-collapse: collapse; width: 100%; font-size: 15px; } td, th { padd
 .checks { font-size: 14px; } .checks li { margin: 2px 0; }
 #replay { position: absolute; inset: 0; background: #1c140f; }
 #replay canvas { width: 100%; height: 100%; display: block; }
+#preview { position: fixed; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; z-index: 5; pointer-events: auto; }
+#preview .preview-tile { position: relative; width: 240px; border-radius: 10px; overflow: hidden; border: 4px solid #8a7a68; background: #2b1d14; }
+#preview .preview-tile.ok { border-color: var(--ok); } #preview .preview-tile.bad { border-color: var(--bad); }
+#preview canvas { display: block; width: 100%; height: auto; }
+#preview .preview-label { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(20,12,8,.7); color: #fff; font-size: 13px; padding: 4px 8px; }
+#preview.collapsed .preview-tile { display: none; }
+#preview .preview-toggle { margin: 0; padding: 6px 12px; font-size: 14px; }
+#preview.large { left: 20px; top: 20px; bottom: auto; width: min(58vw, calc(100vw - 440px)); }
+#preview.large .preview-tile { display: block; width: 100%; }
+#preview.large .preview-label { font-size: 20px; padding: 8px 12px; }
+#preview.large .preview-toggle { display: none; }
+@media (max-width: 800px) {
+  #preview .preview-tile { width: 150px; }
+  #preview.large { width: calc(100vw - 40px); }
+}
+@media (max-width: 800px) {
+  .side { left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; max-height: 45vh; }
+  #preview.large { top: 12px; left: 12px; width: calc(100vw - 24px); max-height: 50vh; }
+  #preview.large canvas { max-height: calc(50vh - 40px); object-fit: contain; }
+}
