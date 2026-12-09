@@ -10,6 +10,8 @@ export const LEAN_BACK_MAX_TORSO_ANGLE = 35;
 export const TEEP_MIN_HIP_FORWARD = 0.25;
 export const SLIP_MIN_HEAD_OFFSET = 0.35;
 export const STEP_MIN_KNEE_LIFT = 0.08;
+/** Upper-body mode: wrist height difference (torso units) that counts as one arm pump. */
+export const ARM_PUMP_MIN_LIFT = 0.3;
 export const JOG_MIN_CADENCE_SPM = 120;
 export const POINT_MIN_LATERAL = 0.8;
 export const POINT_HOLD_MS = 500;

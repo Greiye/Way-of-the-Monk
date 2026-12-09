@@ -1,4 +1,5 @@
 import type { CameraConfig } from '../camera/config';
+import type { ControlMode } from '../input/controls';
 import type { MoveId } from '../form/types';
 import type { Stance } from '../pose/types';
 import type { StyleId, StylePack } from '../styles/types';
@@ -17,7 +18,7 @@ export type Progress = {
   lifetimeSteps: number;
   streak: { last: string; days: number };
   history: DebriefSummary[];
-  settings: { stance: Stance; voice: boolean; coaching: CoachingMode; disclaimerAccepted: boolean; camera?: CameraConfig; preview?: boolean };
+  settings: { stance: Stance; voice: boolean; coaching: CoachingMode; disclaimerAccepted: boolean; camera?: CameraConfig; preview?: boolean; control?: ControlMode };
 };
 
 export function defaultProgress(): Progress {

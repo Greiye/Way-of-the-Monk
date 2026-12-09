@@ -39,7 +39,7 @@ function footYaw(f: PoseFrame, heel: number, toe: number) {
 const angDiff = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
 
 const PUNCHES: MoveId[] = ['jab', 'cross', 'hook', 'uppercut'];
-const KICKS: MoveId[] = ['roundhouse', 'teep'];
+export const KICKS: MoveId[] = ['roundhouse', 'teep'];
 
 export const CHECKS: FormCheck[] = [
   {
@@ -91,7 +91,7 @@ export const CHECKS: FormCheck[] = [
     },
   },
   {
-    id: 'uppercut-dip', moves: ['uppercut'], cue: 'Dip first',
+    id: 'uppercut-dip', moves: ['uppercut'], cue: 'Dip first', needsLegs: true,
     run: (frames, { cal, tPeak }) => {
       const legLen = (f: PoseFrame) => (f.lm[L.lAnkle].y + f.lm[L.rAnkle].y) / 2; // ankle below hip-mid (normalized)
       const n0 = legLen(normalizeFrame(cal.neutral, cal.torso));
@@ -104,7 +104,7 @@ export const CHECKS: FormCheck[] = [
     run: (frames, { cal }) => grade(Math.max(...frames.map((f) => hipRotation(f, cal.neutral))), T.ROUNDHOUSE_MIN_HIP_ROTATION, true),
   },
   {
-    id: 'pivot', moves: ['roundhouse'], cue: 'Pivot the standing foot',
+    id: 'pivot', moves: ['roundhouse'], cue: 'Pivot the standing foot', needsLegs: true,
     run: (frames, { cal, side }) => {
       // standing foot = the leg that isn't kicking
       const standLeft = !isLeft(cal, side);
@@ -114,7 +114,7 @@ export const CHECKS: FormCheck[] = [
     },
   },
   {
-    id: 'kick-height', moves: ['roundhouse'], cue: 'Higher',
+    id: 'kick-height', moves: ['roundhouse'], cue: 'Higher', needsLegs: true,
     run: (frames, { cal, side }) => {
       const a = isLeft(cal, side) ? L.lAnkle : L.rAnkle;
       return grade(Math.max(...norm(frames, cal).map((f) => -f.lm[a].y)), T.KICK_BODY_MIN_HEIGHT, true);
@@ -125,7 +125,7 @@ export const CHECKS: FormCheck[] = [
     run: (frames) => grade(Math.max(...frames.map(torsoAngle)), T.LEAN_BACK_MAX_TORSO_ANGLE, false),
   },
   {
-    id: 'teep-hip', moves: ['teep'], cue: 'Push with the hip',
+    id: 'teep-hip', moves: ['teep'], cue: 'Push with the hip', needsLegs: true,
     run: (frames, { cal, side }) => {
       const stand = isLeft(cal, side) ? L.rAnkle : L.lAnkle;
       const dir = facing(cal), k = viewScale(cal);

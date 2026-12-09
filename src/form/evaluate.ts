@@ -1,4 +1,4 @@
-import { bestView, type CameraConfig } from '../camera/config';
+import { bestView, bodyOf, type CameraConfig } from '../camera/config';
 import type { Calibration, ViewId } from '../pose/types';
 import type { StrikeWindow } from '../strikes/segmenter';
 import { checksFor } from './checks';
@@ -24,7 +24,9 @@ export function sideOfLimb(limb: StrikeWindow['limb'], cal: Calibration): Side {
 export function evaluateStrike(w: StrikeWindow, move: MoveId, cfg: CameraConfig, cals: Partial<Record<ViewId, Calibration>>): StrikeEvaluation {
   const anyCal = Object.values(cals)[0]!;
   const side: Side = w.limb === 'head' ? 'lead' : sideOfLimb(w.limb, anyCal);
+  const upper = bodyOf(cfg) === 'upper';
   const results: CheckResult[] = checksFor(move).map((c) => {
+    if (upper && c.needsLegs) return { id: c.id, status: 'unavailable', confidence: 0, cue: 'needs full body' };
     const bv = bestView(c.id, cfg);
     if (!bv) return { id: c.id, status: 'unavailable', confidence: 0, cue: 'needs side cam' };
     const frames = w.frames[bv.view], cal = cals[bv.view];

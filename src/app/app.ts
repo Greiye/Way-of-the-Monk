@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { calibrate, CalibrationError, unifyStance } from '../camera/calibrate';
-import { configViews, type CameraConfig } from '../camera/config';
+import { bodyOf, configViews, type BodyMode, type CameraConfig } from '../camera/config';
 import type { CheckResult, MoveId } from '../form/types';
 import type { Attempt, CoachCall } from '../game/coach';
 import { Fight, type FightState } from '../game/combat';
@@ -11,24 +11,25 @@ import { primaryView, TrainingPipeline } from '../game/pipeline';
 import { addHistory, awardSteps, awardStrike, ExamSession, loadProgress, saveProgress, touchStreak, type CoachingMode, type Progress } from '../game/progress';
 import { SkeletonRecorder } from '../game/recorder';
 import { PointDetector } from '../motion/pointing';
-import { StepDetector } from '../motion/steps';
+import { ArmSwingDetector, StepDetector } from '../motion/steps';
 import { normalizeFrame } from '../pose/geometry';
 import type { Calibration, PoseFrame, ViewId } from '../pose/types';
 import { CAMERA_MESSAGES, CameraError, listCameras } from '../runtime/cameras';
 import { PRESENCE_MESSAGES, presenceState, type Presence } from '../runtime/presence';
-import type { SynthSeq } from '../sim/synth';
-import { HoldScorer, RITUAL } from '../stretch/holds';
-import { STYLES, MOVE_NAMES, type StyleId, type StylePack } from '../styles';
+import { synth, type SynthSeq } from '../sim/synth';
+import { CONTROL_LABELS, Controls, type ControlMode, type Intent } from '../input/controls';
+import { HoldScorer, ritualFor } from '../stretch/holds';
+import { examAvailable, movesFor, STYLES, MOVE_NAMES, type StyleId, type StylePack } from '../styles';
 import { Avatar } from '../world/avatar';
 import { buildHall, type Hall } from '../world/halls';
 import { JOG_SPEED, TEMPLE_PATHS, WALK_SPEED, Walker } from '../world/paths';
-import { attackPose, guardPose, lerpPose, telegraphPose } from '../world/poses';
+import { attackPose, guardPose, lerpPose, telegraphPose, withStandingLegs } from '../world/poses';
 import { createScene, type World } from '../world/scene';
 import { bar, h } from '../ui/dom';
 import { CameraPreview } from '../ui/preview';
 import { CameraSource, SimSource, type FrameSource, type SimItem } from './sources';
 
-type Screen = 'setup' | 'calibrate' | 'ritual' | 'walk' | 'hall' | 'fight' | 'debrief' | 'replay';
+type Screen = 'setup' | 'calibrate' | 'ritual' | 'walk' | 'hall' | 'fight' | 'debrief' | 'replay' | 'options';
 type Handler = { onFrame?(f: PoseFrame): void; onTick?(t: number, dt: number): void; onResume?(pausedMs: number, t: number): void; pausable?: boolean };
 type FightMode = 'train' | 'spar' | 'exam';
 
@@ -68,6 +69,13 @@ export class App {
   private pausedSince: number | null = null;
   private loopError = false;
   private preview: CameraPreview;
+  private controls = new Controls();
+  private ritualAutoDone = false;
+  /** Canned walk/jog animation for the avatar when moving without the camera. */
+  private gaitAnim = {
+    walk: synth('walk', { seconds: 4 }).map((f) => normalizeFrame(f, 200)),
+    jog: synth('jog', { seconds: 4 }).map((f) => normalizeFrame(f, 200)),
+  };
   private lastByView: Partial<Record<ViewId, PoseFrame>> = {};
 
   constructor(root: HTMLElement) {
@@ -168,6 +176,20 @@ export class App {
 
   private saveWarned = false;
   private save() { if (!saveProgress(this.progress) && !this.saveWarned) { this.saveWarned = true; this.toast("Progress can't be saved in this browser (storage blocked or full)."); } }
+  private get body(): BodyMode { return bodyOf(this.cfg ?? this.progress.settings.camera); }
+  private get control(): ControlMode { return this.progress.settings.control ?? 'body'; }
+  /** Keyboard/gamepad intent this frame (auto mode drives itself). */
+  private intent(): Intent {
+    const i = this.controls.read(this.control);
+    return i;
+  }
+  private animate(gait: 'idle' | 'walk' | 'jog', t: number) {
+    if (gait === 'idle') { this.avatar.setPose(guardPose()); return; }
+    const fs = this.gaitAnim[gait];
+    this.avatar.setPose(fs[Math.floor(t / (1000 / 30)) % fs.length]);
+  }
+  /** Upper-body mode: legs aren't tracked, so the avatar keeps a standing stance below the hips. */
+  private legs(n: PoseFrame): PoseFrame { return this.body === 'upper' ? withStandingLegs(n) : n; }
   private primaryCal(): Calibration { return this.cals[primaryView(this.cfg!)]!; }
   private norm(f: PoseFrame) { return normalizeFrame(f, this.primaryCal().torso); }
   private simPlay(items: (SynthSeq | SimItem)[]) {
@@ -187,14 +209,16 @@ export class App {
         if (this.auto) ok.click();
       });
     }
-    let cams: { deviceId: string; label: string }[];
+    let cams: { deviceId: string; label: string }[] = [];
+    let camError = '';
     try {
       cams = this.sim ? [{ deviceId: 'sim-front', label: 'Simulated camera A' }, { deviceId: 'sim-side', label: 'Simulated camera B' }] : await listCameras();
     } catch (e) {
-      panel.replaceChildren(h('h1', {}, 'Temple Training'), h('p', { class: 'error' }, e instanceof CameraError ? e.message : String(e)), h('button', { onclick: () => location.reload() }, 'Retry'));
-      return;
+      camError = e instanceof CameraError ? e.message : String(e);
     }
     const opt = (v: string, label: string, sel = false) => h('option', { value: v, selected: sel }, label);
+    const ctrlParam = this.params.get('control') as ControlMode | null;
+    const control = h('select', { id: 'control' }, ...(Object.keys(CONTROL_LABELS) as ControlMode[]).map((m) => opt(m, CONTROL_LABELS[m], (ctrlParam ?? this.control) === m)));
     const camOpts = (selIdx: number) => cams.map((c, i) => opt(c.deviceId, c.label || `Camera ${i + 1}`, i === selIdx));
     const mode = h('select', { id: 'mode' }, opt('one', '1 camera', s.camera?.mode !== 'two'), opt('two', '2 cameras (front + side)', s.camera?.mode === 'two'));
     const placement = h('select', { id: 'placement' }, opt('45', '45° angle (recommended)', true), opt('front', 'Straight in front'));
@@ -202,6 +226,8 @@ export class App {
     const side = h('select', { id: 'cam-side' }, ...camOpts(Math.min(1, cams.length - 1)));
     const voice = h('input', { type: 'checkbox', checked: s.voice });
     const wide = h('input', { type: 'checkbox', id: 'wide', checked: !!s.camera?.wide });
+    const body = h('select', { id: 'body' }, opt('full', 'Full body — head to feet (all moves)', s.camera?.body !== 'upper'), opt('upper', 'Upper body — head to hips (punches only, arm-pump to walk)', s.camera?.body === 'upper'));
+    if (this.params.get('body') === 'upper') body.value = 'upper';
     const coaching = h('select', {}, opt('live', 'Live Coach — trainer speaks mid-session', s.coaching === 'live'), opt('review', 'Review — silent, debrief after', s.coaching === 'review'));
     const sideRow = h('label', {}, 'Side camera ', side);
     const placeRow = h('label', {}, 'Camera position ', placement);
@@ -209,47 +235,86 @@ export class App {
     mode.addEventListener('change', sync);
     if (cams.length < 2) { mode.value = 'one'; mode.disabled = true; }
     sync();
+    const syncStart = () => { start.disabled = control.value === 'body' && !cams.length; };
+    control.addEventListener('change', () => syncStart());
     const start = h('button', { id: 'start', onclick: async () => {
+      s.control = control.value as ControlMode;
+      s.voice = voice.checked; s.coaching = coaching.value as CoachingMode;
+      this.walker = new Walker(TEMPLE_PATHS, 'courtyard', 'fork');
+      if (!cams.length) { this.save(); this.showWalk(); return; }
       const cfg: CameraConfig = mode.value === 'two'
-        ? { mode: 'two', front: front.value, side: side.value, wide: wide.checked }
-        : { mode: 'one', placement: placement.value as 'front' | '45', deviceId: front.value, wide: wide.checked };
+        ? { mode: 'two', front: front.value, side: side.value, wide: wide.checked, body: body.value as BodyMode }
+        : { mode: 'one', placement: placement.value as 'front' | '45', deviceId: front.value, wide: wide.checked, body: body.value as BodyMode };
       if (cfg.mode === 'two' && cfg.front === cfg.side) { err.textContent = 'Pick two different cameras.'; return; }
-      s.voice = voice.checked; s.coaching = coaching.value as CoachingMode; s.camera = cfg; this.save();
+      s.camera = cfg; this.save();
+      if (s.control !== 'body') { this.source?.stop(); this.source = null; this.cfg = null; this.cals = {}; this.showWalk(); return; }
       start.disabled = true; err.textContent = '';
-      try {
-        this.source?.stop();
-        const src = this.sim ? new SimSource(cfg) : await CameraSource.open(cfg);
-        this.source = src;
-        this.lastByView = {};
-        this.preview.setViews(src.views);
-        if (cfg.wide && src instanceof CameraSource && Object.values(src.zoomLevels()).some((z) => z === null)) {
-          this.toast('This camera can\'t zoom out to 0.5× here. If your phone lists an ultra-wide camera, pick that one instead.');
-        }
-        this.source.onLost(() => { this.cameraLost = true; });
-        this.cfg = cfg;
-        this.showCalibrate();
-      } catch (e) {
-        err.textContent = e instanceof CameraError ? e.message : `Could not start: ${(e as Error).message}`;
-        start.disabled = false;
-      }
-    } }, 'Calibrate');
-    panel.replaceChildren(
-      h('h1', {}, 'Temple Training'),
+      const e = await this.openSource(cfg);
+      if (e) { err.textContent = e; start.disabled = false; return; }
+      this.showCalibrate(() => this.showWalk());
+    } }, 'Start');
+    const camRows = cams.length ? [
       h('p', { class: 'hint' }, `${cams.length} camera${cams.length === 1 ? '' : 's'} found. Video stays on this device; only your skeleton is analysed.`),
       h('label', {}, 'Cameras ', mode), placeRow, h('label', {}, 'Front camera ', front), sideRow,
+      h('label', {}, 'Framing ', body),
       h('label', {}, wide, ' Wide angle (0.5×) — stand closer, e.g. phone on a stand'),
+    ] : [h('p', { class: 'error' }, camError || 'No camera found.'), h('p', { class: 'hint' }, 'You can still explore with keyboard or gamepad; training needs a camera.'), h('button', { class: 'secondary', onclick: () => location.reload() }, 'Retry camera')];
+    panel.replaceChildren(
+      h('h1', {}, 'Temple Training'),
+      h('label', {}, 'Controls ', control),
+      h('p', { class: 'hint' }, 'Keyboard & mouse / gamepad move you around the temple; training and sparring always use the camera.'),
+      h('h3', {}, 'Camera (for training)'), ...camRows,
       h('label', {}, voice, ' Spoken cues'), h('label', {}, 'Coaching ', coaching),
       start, err,
     );
+    syncStart();
     if (this.auto) start.click();
   }
 
+  /** Opens the camera(s) for cfg; returns an error message on failure. */
+  private async openSource(cfg: CameraConfig): Promise<string | null> {
+    try {
+      this.source?.stop();
+      const src = this.sim ? new SimSource(cfg) : await CameraSource.open(cfg);
+      this.source = src;
+      this.lastByView = {};
+      this.preview.setViews(src.views);
+      this.preview.setBody(bodyOf(cfg));
+      if (cfg.wide && src instanceof CameraSource && Object.values(src.zoomLevels()).some((z) => z === null)) {
+        this.toast('This camera can\'t zoom out to 0.5× here. If your phone lists an ultra-wide camera, pick that one instead.');
+      }
+      src.onLost(() => { this.cameraLost = true; });
+      this.cfg = cfg;
+      this.cals = {};
+      return null;
+    } catch (e) {
+      this.source = null; this.cfg = null;
+      return e instanceof CameraError ? e.message : `Could not start: ${(e as Error).message}`;
+    }
+  }
+
+  /** Training and stretching need a calibrated camera: set it up on first use, then continue. */
+  private async ensureCamera(then: () => void, back: () => void) {
+    if (this.source && this.cfg && this.cals[primaryView(this.cfg)]) return then();
+    const cfg = this.progress.settings.camera;
+    if (!cfg) { this.toast('Set up a camera first.'); return this.showSetup(); }
+    const e = this.source && this.cfg ? null : await this.openSource(cfg);
+    if (e) {
+      this.go('calibrate', {}, h('div', { class: 'panel center' }, h('h2', {}, 'Camera needed'), h('p', { class: 'error' }, e),
+        h('button', { onclick: () => void this.ensureCamera(then, back) }, 'Try again'), h('button', { class: 'secondary', onclick: back }, 'Back')));
+      return;
+    }
+    this.showCalibrate(then, back);
+  }
+
   // ───────────────────────── calibration ─────────────────────────
-  private showCalibrate() {
+  private showCalibrate(next: () => void, back?: () => void) {
     const views = configViews(this.cfg!);
     const buf: Record<string, PoseFrame[]> = {};
     const msg = h('p', { class: 'error' });
-    const status = h('p', {}, 'Stand in your fighting stance, whole body in view, and hold still for 3 seconds.');
+    const status = h('p', {}, this.body === 'upper'
+      ? 'Stand in your fighting stance with your head, hands and hips in view, and hold still for 3 seconds.'
+      : 'Stand in your fighting stance, whole body in view, and hold still for 3 seconds.');
     let lastTry = 0;
     this.simPlay(['stance']);
     this.cals = {};
@@ -262,25 +327,26 @@ export class App {
         if (t - lastTry < 500) return;
         lastTry = t;
         try {
-          for (const v of views) if (!this.cals[v]) this.cals[v] = calibrate(buf[v] ?? [], v);
+          for (const v of views) if (!this.cals[v]) this.cals[v] = calibrate(buf[v] ?? [], v, this.body);
           this.cals = unifyStance(this.cals);
           const stance = this.primaryCal().stance;
           this.progress.settings.stance = stance; this.save();
           this.toast(`Calibrated — ${stance} stance detected.`);
-          this.walker = new Walker(TEMPLE_PATHS, 'courtyard', 'fork');
-          this.showRitual(0);
+          next();
         } catch (e) {
           msg.textContent = e instanceof CalibrationError ? e.message : String(e);
         }
       },
-    }, h('div', { class: 'panel side' }, h('h2', {}, 'Calibration'), status, h('p', { class: 'hint' }, 'Use the camera view to get your whole body inside the frame — the border turns green when you are.'), h('p', { class: 'hint' }, views.length > 1 ? 'Both cameras must see you.' : ''), msg));
+    }, h('div', { class: 'panel side' }, h('h2', {}, 'Calibration'), status, h('p', { class: 'hint' }, 'Use the camera view to get your whole body inside the frame — the border turns green when you are.'), h('p', { class: 'hint' }, views.length > 1 ? 'Both cameras must see you.' : ''), msg,
+      back ? h('button', { class: 'secondary', onclick: back }, 'Back') : null));
   }
 
   // ───────────────────────── ritual ─────────────────────────
   private showRitual(i: number) {
+    const RITUAL = ritualFor(this.body);
     if (i >= RITUAL.length) {
       touchStreak(this.progress, new Date().toISOString().slice(0, 10)); this.save();
-      this.toast('Morning Ritual complete. Walk to a hall.');
+      this.toast('Morning Ritual complete.');
       return this.showWalk();
     }
     const spec = RITUAL[i];
@@ -289,17 +355,20 @@ export class App {
       squat: { seq: 'squat-hold' }, hamstring: { seq: 'hamstring-hold' },
       'quad-right': { seq: 'quad-hold' }, 'quad-left': { seq: 'quad-hold', stance: 'southpaw' },
       'cossack-left': { seq: 'cossack-hold' }, 'cossack-right': { seq: 'cossack-hold', stance: 'southpaw' },
+      reach: { seq: 'reach-hold' }, 'shoulder-left': { seq: 'shoulder-hold' }, 'shoulder-right': { seq: 'shoulder-hold', stance: 'southpaw' },
+      'side-bend-left': { seq: 'side-bend-hold' }, 'side-bend-right': { seq: 'side-bend-hold', stance: 'southpaw' },
     };
     this.simPlay([seq[spec.side ? `${spec.id}-${spec.side}` : spec.id]]);
     const bars = h('div');
     const panel = h('div', { class: 'panel side' }, h('h2', {}, `Morning Ritual ${i + 1}/${RITUAL.length}`), h('h3', {}, spec.name), h('p', {}, spec.cue), bars,
-      this.sim ? h('button', { class: 'secondary', onclick: () => this.showRitual(i + 1) }, 'Skip') : null);
+      h('button', { class: 'secondary', onclick: () => this.showRitual(i + 1) }, 'Skip stretch'),
+      h('button', { class: 'secondary', onclick: () => this.showWalk() }, 'End ritual'));
     this.placeAvatarAtWalker();
     this.go('ritual', {
       pausable: true,
       onFrame: (f) => {
         if (f.view !== primaryView(this.cfg!)) return;
-        this.avatar.setPose(this.norm(f));
+        this.avatar.setPose(this.legs(this.norm(f)));
         const st = scorer.update(f);
         bars.replaceChildren(
           bar('Time', st.heldS / spec.durationS, 'good'), bar('Depth', st.depth), bar('Stillness', st.stillness),
@@ -315,38 +384,57 @@ export class App {
   private placeAvatarAtWalker() { this.avatar.place(this.walker.position(), this.walker.heading()); this.opponent.root.visible = false; }
 
   private showWalk() {
-    const steps = new StepDetector(), point = new PointDetector();
+    const upper = this.body === 'upper';
+    const body = this.control === 'body';
+    const steps = upper ? new ArmSwingDetector() : new StepDetector(), point = new PointDetector();
+    const walkSeq: SynthSeq = upper ? 'arm-pump' : 'walk';
     let lastSteps = 0, gait = 'idle';
     const hud = h('div', { class: 'hud' });
     const choices = h('div', { class: 'choices' });
-    const help = h('div', { class: 'panel center', style: 'top:auto;bottom:20px;transform:translateX(-50%)' }, h('p', {}, 'Walk or jog in place to move. Raise an arm to the side at a fork to choose a path.'));
-    this.simPlay(['walk']);
+    const helpText = this.control === 'keyboard' ? 'W / ↑ to walk, hold Shift to run. A / D or click to choose at a fork. S to turn around. R for the Morning Ritual.'
+      : this.control === 'gamepad' ? 'Left stick or d-pad up to walk, push fully or hold RT to run. Left / right at a fork. Down to turn around. X for the Morning Ritual.'
+      : upper ? 'Pump your arms like you\'re jogging to move — faster to run. Raise an arm out to the side at a fork to choose a path.' : 'Walk or jog in place to move. Raise an arm to the side at a fork to choose a path.';
+    const ritual = () => void this.ensureCamera(() => this.showRitual(0), () => this.showWalk());
+    const menu = h('div', { class: 'menu' },
+      h('button', { id: 'ritual', class: 'secondary', onclick: ritual }, 'Morning Ritual (optional)'),
+      h('button', { id: 'options', class: 'secondary', onclick: () => this.showOptions(() => this.showWalk()) }, 'Options'));
+    const help = h('div', { class: 'panel center', style: 'top:auto;bottom:20px;transform:translateX(-50%)' }, h('p', {}, helpText));
+    if (this.auto && this.params.get('ritual') === '1' && !this.ritualAutoDone) { this.ritualAutoDone = true; queueMicrotask(ritual); }
+    this.simPlay([walkSeq]);
     let simPointed = false;
-    const choose = (d: 'left' | 'right') => { this.walker.choose(d); simPointed = false; this.simPlay(['walk']); };
+    const choose = (d: 'left' | 'right') => { this.walker.choose(d); simPointed = false; this.simPlay([walkSeq]); };
     this.go('walk', {
-      pausable: true,
+      pausable: body,
       onFrame: (f) => {
-        if (f.view !== primaryView(this.cfg!)) return;
+        if (!body || f.view !== primaryView(this.cfg!)) return;
         const n = this.norm(f);
-        this.avatar.setPose(n);
+        this.avatar.setPose(this.legs(n));
         const s = steps.update(n);
         gait = s.gait;
         if (s.steps > lastSteps) { awardSteps(this.progress, s.steps - lastSteps); lastSteps = s.steps; }
         const p = point.update(n);
         if (p && this.walker.atFork()) choose(p);
       },
-      onTick: (_t, dt) => {
+      onTick: (t, dt) => {
+        if (!body) {
+          const i = this.auto ? { move: 1 as const, left: !!this.walker.atFork(), right: false, back: false, ritual: false } : this.intent();
+          gait = i.move === 2 ? 'jog' : i.move === 1 ? 'walk' : 'idle';
+          this.animate(gait as 'idle' | 'walk' | 'jog', t);
+          if (this.walker.atFork() && (i.left || i.right)) choose(i.left ? 'left' : 'right');
+          if (i.back) this.walker.turnAround();
+          if (i.ritual) return ritual();
+        }
         const speed = gait === 'jog' ? JOG_SPEED : gait === 'walk' ? WALK_SPEED : 0;
         this.walker.advance(speed * dt);
         const fork = this.walker.atFork();
         const arrived = this.walker.arrived();
         if (!fork && !this.walker.arrived() && speed === 0 && this.walkerStuck()) this.walker.turnAround();
         choices.replaceChildren(...(fork ? [
-          h('button', { class: 'choice', onclick: () => choose('left') }, `◀ Raise left arm: ${NODE_LABEL[fork.left] ?? fork.left}`),
-          h('button', { class: 'choice', onclick: () => choose('right') }, `${NODE_LABEL[fork.right] ?? fork.right}: raise right arm ▶`),
+          h('button', { class: 'choice', onclick: () => choose('left') }, `◀ ${body ? 'Raise left arm' : this.control === 'keyboard' ? 'A' : 'Left'}: ${NODE_LABEL[fork.left] ?? fork.left}`),
+          h('button', { class: 'choice', onclick: () => choose('right') }, `${NODE_LABEL[fork.right] ?? fork.right}: ${body ? 'raise right arm' : this.control === 'keyboard' ? 'D' : 'Right'} ▶`),
         ] : []));
-        if (fork && this.sim && !simPointed) { simPointed = true; this.simPlay(['point-left', 'stance']); }
-        hud.innerHTML = `Steps ${this.progress.lifetimeSteps} · Coins ${this.progress.coins}<br>${gait === 'idle' ? 'Standing' : gait === 'jog' ? 'Jogging' : 'Walking'}`;
+        if (body && fork && this.sim && !simPointed) { simPointed = true; this.simPlay(['point-left', 'stance']); }
+        hud.innerHTML = `Steps ${this.progress.lifetimeSteps} · Coins ${this.progress.coins}<br>${gait === 'idle' ? 'Standing' : gait === 'jog' ? 'Jogging' : 'Walking'}${body ? '' : ' (steps & coins come from walking in place)'}`;
         this.avatar.place(this.walker.position(), this.walker.heading());
         this.world.follow(this.walker.position(), this.walker.heading(), dt);
         if (arrived) {
@@ -355,13 +443,37 @@ export class App {
           if (style) this.showHall(style);
         }
       },
-    }, hud, choices, help);
+    }, hud, menu, choices, help);
   }
 
   private walkerStuck(): boolean {
     // dead end that is not a hall (e.g. the gate): turn back toward the temple
     const p = this.walker.position();
     return p[0] === TEMPLE_PATHS.nodes.gate.pos[0] && p[2] === TEMPLE_PATHS.nodes.gate.pos[2];
+  }
+
+  // ───────────────────────── options ─────────────────────────
+  private showOptions(back: () => void) {
+    const s = this.progress.settings;
+    const opt = (v: string, label: string, sel = false) => h('option', { value: v, selected: sel }, label);
+    const control = h('select', { id: 'opt-control' }, ...(Object.keys(CONTROL_LABELS) as ControlMode[]).map((m) => opt(m, CONTROL_LABELS[m], this.control === m)));
+    const voice = h('input', { type: 'checkbox', checked: s.voice });
+    const coaching = h('select', {}, opt('live', 'Live Coach — trainer speaks mid-session', s.coaching === 'live'), opt('review', 'Review — silent, debrief after', s.coaching === 'review'));
+    const err = h('p', { class: 'error' });
+    const done = () => {
+      const next = control.value as ControlMode;
+      s.voice = voice.checked; s.coaching = coaching.value as CoachingMode;
+      if (next === 'body' && !s.camera) { err.textContent = 'Body control needs a camera — set one up first.'; return; }
+      s.control = next; this.save();
+      if (next === 'body') void this.ensureCamera(back, () => this.showOptions(back)); else back();
+    };
+    this.go('options', {}, h('div', { class: 'panel center' }, h('h2', {}, 'Options'),
+      h('label', {}, 'Controls ', control),
+      h('p', { class: 'hint' }, 'Training and sparring always use the camera, whatever the controls.'),
+      h('label', {}, voice, ' Spoken cues'), h('label', {}, 'Coaching ', coaching),
+      h('button', { id: 'options-done', onclick: done }, 'Done'),
+      h('button', { class: 'secondary', onclick: () => { this.source?.stop(); this.source = null; this.cfg = null; this.cals = {}; void this.showSetup(); } }, 'Camera setup…'),
+      err));
   }
 
   // ───────────────────────── hall ─────────────────────────
@@ -378,27 +490,44 @@ export class App {
     const syncCoach = () => { coachBtn.textContent = `Coaching: ${coaching === 'live' ? 'Live Coach' : 'Review'}`; };
     coachBtn.addEventListener('click', () => { coaching = coaching === 'live' ? 'review' : 'live'; syncCoach(); });
     syncCoach();
-    const start = (mode: FightMode) => this.showFight(style, mode, coaching);
+    const start = (mode: FightMode) => void this.ensureCamera(() => this.showFight(style, mode, coaching), () => this.showHall(styleId));
+    const leave = () => { this.walker.turnAround(); this.showWalk(); };
+    const body = this.control === 'body', kb = this.control === 'keyboard';
+    const hint = (b: string, k: string, g: string) => ` (${body ? b : kb ? k : g})`;
     const point = new PointDetector();
     this.simPlay(['stance', 'point-left', 'stance']);
     const panel = h('div', { class: 'panel center' },
       h('h1', {}, style.hall), h('p', {}, `${style.master} welcomes you. Rank: ${rank.name}. XP: ${this.progress.xp[styleId]}.`),
-      h('button', { id: 'train', onclick: () => start('train') }, '◀ Train on the bag (raise left arm)'),
-      h('button', { id: 'spar', onclick: () => start('spar') }, 'Spar (raise right arm) ▶'),
-      exam ? h('button', { id: 'exam', onclick: () => start('exam') }, `Rank exam → ${style.ranks[style.ranks.findIndex((r) => r.id === rankId) + 1].name}`) : null,
+      h('button', { id: 'train', onclick: () => start('train') }, `◀ Train on the bag${hint('raise left arm', '1', 'X')}`),
+      h('button', { id: 'spar', onclick: () => start('spar') }, `Spar${hint('raise right arm', '2', 'Y')} ▶`),
+      exam && examAvailable(exam, this.body) ? h('button', { id: 'exam', onclick: () => start('exam') }, `Rank exam → ${style.ranks[style.ranks.findIndex((r) => r.id === rankId) + 1].name}${body ? '' : hint('', '3', 'A')}`) : null,
+      exam && !examAvailable(exam, this.body) ? h('p', { class: 'hint' }, 'The rank exam includes kicks — switch to full-body framing to take it.') : null,
+      this.body === 'upper' ? h('p', { class: 'hint' }, `Upper-body mode: ${movesFor(style, 'upper').map((m) => MOVE_NAMES[m]).join(', ')}.`) : null,
       h('br'), coachBtn,
-      h('button', { class: 'secondary', onclick: () => { this.walker.turnAround(); this.showWalk(); } }, 'Leave hall'),
+      h('button', { class: 'secondary', onclick: leave }, `Leave hall${body ? '' : hint('', 'S', 'B')}`),
+      h('button', { class: 'secondary', onclick: () => this.showOptions(() => this.showHall(styleId)) }, 'Options'),
       h('p', { class: 'hint' }, 'Rounds: 3 × 3 min, 1 min rest. Press Esc to end a session early.'),
     );
+    if (!body) this.avatar.setPose(guardPose());
+    let autoStarted = false;
     this.go('hall', {
       onFrame: (f) => {
-        if (f.view !== primaryView(this.cfg!)) return;
+        if (!body || f.view !== primaryView(this.cfg!)) return;
         const n = this.norm(f);
-        this.avatar.setPose(n);
+        this.avatar.setPose(this.legs(n));
         const p = point.update(n);
         if (p) start(p === 'left' ? 'train' : 'spar');
       },
-      onTick: (_t, dt) => this.followHall(hall, dt),
+      onTick: (_t, dt) => {
+        this.followHall(hall, dt);
+        if (body) return;
+        if (this.auto) { if (!autoStarted) { autoStarted = true; start('train'); } return; }
+        const i = this.intent();
+        if (i.action1) start('train');
+        else if (i.action2) start('spar');
+        else if ((i.confirm || i.action3) && exam && examAvailable(exam, this.body)) start('exam');
+        else if (i.back) leave();
+      },
     }, panel);
   }
 
@@ -430,7 +559,7 @@ export class App {
     this.opponent.root.visible = mode === 'spar';
     this.opponent.place([hall.opponentSpot.x, 0, hall.opponentSpot.z], 0);
     this.opponent.setPose(guardPose());
-    this.simPlay(SIM_FIGHT[style.id]);
+    this.simPlay(this.body === 'upper' ? SIM_FIGHT[style.id].filter((q) => !/roundhouse|teep/.test(q)) : SIM_FIGHT[style.id]);
 
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') end(); };
     window.addEventListener('keydown', onKey);
@@ -465,7 +594,7 @@ export class App {
       onFrame: (f) => {
         if (resting || ended) return;
         const pv = primaryView(this.cfg!);
-        if (f.view === pv) { const n = this.norm(f); this.avatar.setPose(n); fight.onPose(n, f.t); }
+        if (f.view === pv) { const n = this.norm(f); this.avatar.setPose(this.legs(n)); fight.onPose(n, f.t); }
         for (const ev of pipeline.push(f)) {
           if (!ev.counted) { if (ev.evaluation.cue) showCue(ev.evaluation.cue); continue; }
           awardStrike(this.progress, style.id, ev.attempt.score);
@@ -571,7 +700,7 @@ export class App {
         const dur = c[c.length - 1].t - c[0].t + 400;
         const tt = c[0].t + (el % dur);
         const f = c.reduce((b, x) => (x.t <= tt ? x : b), c[0]);
-        avatars[i].setPose(f);
+        avatars[i].setPose(this.legs(f));
       });
       controls.update();
       renderer.render(scene, cam);

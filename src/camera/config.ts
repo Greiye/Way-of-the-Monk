@@ -1,9 +1,12 @@
 import type { ViewId } from '../pose/types';
 import type { CheckId } from '../form/types';
 
+/** full = head to feet; upper = head to hips (no legs: no kicks, arm-pump to walk). */
+export type BodyMode = 'full' | 'upper';
 export type CameraConfig =
-  | { mode: 'one'; placement: 'front' | '45'; deviceId: string; wide?: boolean }
-  | { mode: 'two'; front: string; side: string; wide?: boolean };
+  | { mode: 'one'; placement: 'front' | '45'; deviceId: string; wide?: boolean; body?: BodyMode }
+  | { mode: 'two'; front: string; side: string; wide?: boolean; body?: BodyMode };
+export const bodyOf = (cfg: CameraConfig | null | undefined): BodyMode => cfg?.body ?? 'full';
 
 export type Suit = 'good' | 'weak' | 'none';
 

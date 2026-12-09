@@ -37,3 +37,15 @@ export function attackPose(): PoseFrame {
 export function lerpPose(a: PoseFrame, b: PoseFrame, u: number): PoseFrame {
   return { ...a, lm: a.lm.map((p, i) => v(p.x + (b.lm[i].x - p.x) * u, p.y + (b.lm[i].y - p.y) * u, p.z + (b.lm[i].z - p.z) * u)) };
 }
+
+const LEGS = [L.lKnee, L.rKnee, L.lAnkle, L.rAnkle, L.lHeel, L.rHeel, L.lFoot, L.rFoot];
+
+/** Upper-body mode: the legs aren't tracked, so give the avatar a steady fighting stance below the hips. */
+export function withStandingLegs(f: PoseFrame): PoseFrame {
+  const g = guardPose();
+  g.lm[L.lHeel] = v(g.lm[L.lAnkle].x, g.lm[L.lAnkle].y + 0.05, g.lm[L.lAnkle].z - 0.07);
+  g.lm[L.rHeel] = v(g.lm[L.rAnkle].x, g.lm[L.rAnkle].y + 0.05, g.lm[L.rAnkle].z - 0.07);
+  const lm = f.lm.slice(), vis = f.vis.slice();
+  for (const i of LEGS) { lm[i] = g.lm[i]; vis[i] = 1; }
+  return { ...f, lm, vis };
+}
