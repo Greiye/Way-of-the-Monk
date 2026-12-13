@@ -201,7 +201,7 @@ export class App {
   private async showSetup() {
     const s = this.progress.settings;
     const err = h('p', { class: 'error' });
-    const panel = h('div', { class: 'panel center' }, h('h1', {}, 'Temple Training'), h('p', { class: 'hint' }, 'Loading cameras…'));
+    const panel = h('div', { class: 'panel center' }, h('h1', {}, 'Way of the Monk'), h('p', { class: 'hint' }, 'Loading cameras…'));
     this.go('setup', {}, panel);
     if (!s.disclaimerAccepted) {
       await new Promise<void>((resolve) => {
@@ -268,7 +268,7 @@ export class App {
       h('label', {}, wide, ' Wide angle (0.5×) — stand closer, e.g. phone on a stand'),
     ] : [h('p', { class: 'error' }, camError || 'No camera found.'), h('p', { class: 'hint' }, 'You can still explore with keyboard or gamepad; training needs a camera.'), h('button', { class: 'secondary', onclick: () => location.reload() }, 'Retry camera')];
     panel.replaceChildren(
-      h('h1', {}, 'Temple Training'),
+      h('h1', {}, 'Way of the Monk'),
       h('label', {}, 'Controls ', control),
       h('p', { class: 'hint' }, 'Keyboard & mouse / gamepad move you around the temple; training and sparring always use the camera.'),
       h('h3', {}, 'Camera (for training)'), ...camRows,
