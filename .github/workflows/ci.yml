@@ -1,0 +1,51 @@
+name: CI
+
+# Pull requests and pushes to branches other than main. Pushes to main are tested by
+# "Deploy to GitHub Pages" (pages.yml), which runs npm test before it builds and deploys.
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests, type check and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Type check and build
+        run: npm run build
+
+  e2e:
+    # Playwright smoke tests with a simulated player and a fake camera. Informational for now:
+    # it does not block merging, because software WebGL on a CI runner is slow.
+    name: Browser smoke tests
+    needs: test
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: test-results/
+          retention-days: 7
