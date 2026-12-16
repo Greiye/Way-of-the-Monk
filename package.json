@@ -8,6 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "bench:pose": "node scripts/pose-bench.mjs",
+    "bench:pose:update": "node scripts/pose-bench.mjs --update",
     "e2e": "playwright test",
     "predev": "node scripts/copy-wasm.mjs",
     "prebuild": "node scripts/copy-wasm.mjs",
