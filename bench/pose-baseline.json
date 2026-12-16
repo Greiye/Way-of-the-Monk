@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "tolerance": {
+    "rate": 0.03,
+    "falseAlarms": 2,
+    "latencyMs": 50
+  },
+  "corpus": {
+    "cases": 1218,
+    "labels": 1470,
+    "frames": 91902
+  },
+  "accuracy": 0.9565,
+  "macroF1": 0.9117,
+  "sideAccuracy": 0.995,
+  "falseAlarms": 255,
+  "detectionP95Ms": 616.6667,
+  "moves": {
+    "jab": {
+      "precision": 0.5822,
+      "recall": 0.9394
+    },
+    "cross": {
+      "precision": 0.8485,
+      "recall": 0.9506
+    },
+    "hook": {
+      "precision": 1,
+      "recall": 0.9242
+    },
+    "uppercut": {
+      "precision": 1,
+      "recall": 0.9167
+    },
+    "roundhouse": {
+      "precision": 1,
+      "recall": 1
+    },
+    "teep": {
+      "precision": 0.8451,
+      "recall": 1
+    },
+    "slip": {
+      "precision": 0.913,
+      "recall": 0.9545
+    }
+  },
+  "conditions": {
+    "clean": 1,
+    "jitter-1": 1,
+    "jitter-3": 0.7029,
+    "fps-15": 1,
+    "fps-60": 1,
+    "slow": 1,
+    "fast": 1,
+    "yaw-12": 1,
+    "far": 1,
+    "leg-flicker": 0.8913,
+    "upper-body": 0.9111
+  }
+}

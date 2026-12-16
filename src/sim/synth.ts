@@ -86,6 +86,23 @@ function strike(peak: Pose, out = 0.25, back = 0.3, mid?: Pose): Key[] {
   return k;
 }
 
+/** Strike timing in seconds: out = stance to peak, back = peak to stance (see `strike`). */
+const STRIKE_SHAPE: Partial<Record<SynthSeq, { out: number; back: number }>> = {
+  jab: { out: 0.25, back: 0.3 }, 'guard-drop-jab': { out: 0.25, back: 0.3 }, cross: { out: 0.25, back: 0.3 },
+  hook: { out: 0.3, back: 0.3 }, uppercut: { out: 0.35, back: 0.3 },
+  roundhouse: { out: 0.35, back: 0.4 }, 'lean-back-roundhouse': { out: 0.35, back: 0.4 }, 'no-pivot-roundhouse': { out: 0.35, back: 0.4 },
+  teep: { out: 0.3, back: 0.35 }, 'lift-teep': { out: 0.3, back: 0.35 }, slip: { out: 0.25, back: 0.3 },
+};
+function shaped(seq: SynthSeq, peak: Pose, mid?: Pose): Key[] {
+  const s = STRIKE_SHAPE[seq]!;
+  return strike(peak, s.out, s.back, mid);
+}
+/** Seconds into a strike sequence at which the strike peaks (null for non-strike sequences). */
+export function strikePeakSeconds(seq: SynthSeq): number | null {
+  const s = STRIKE_SHAPE[seq];
+  return s ? 0.3 + s.out : null;
+}
+
 function jabPeak(dropGuard = false): Pose {
   const p = set(S(), { [L.lElbow]: v(0.2, -1.03, 0.5), [L.lWrist]: v(0.18, -1.06, 0.94) });
   if (dropGuard) set(p, { [L.rElbow]: v(-0.3, -0.6, 0.05), [L.rWrist]: v(-0.35, -0.3, 0.1) });
@@ -240,17 +257,17 @@ function keys(seq: SynthSeq, o: SynthOpts): Key[] {
     case 'empty': return [{ at: 0, pose: S() }, { at: o.seconds ?? 1, pose: S() }];
     case 'walk': return gait(100, o.seconds ?? 4, 0.25);
     case 'jog': return gait(150, o.seconds ?? 4, 0.35);
-    case 'jab': return strike(jabPeak());
-    case 'guard-drop-jab': return strike(jabPeak(true));
-    case 'cross': return strike(crossPeak());
-    case 'hook': return strike(hookPeak(), 0.3, 0.3, hookMid());
-    case 'uppercut': return strike(uppercutPeak(), 0.35, 0.3, uppercutLow());
-    case 'roundhouse': return strike(roundhousePeak(), 0.35, 0.4, roundhouseChamber());
-    case 'lean-back-roundhouse': return strike(roundhousePeak({ lean: 50 }), 0.35, 0.4, roundhouseChamber());
-    case 'no-pivot-roundhouse': return strike(roundhousePeak({ pivot: false }), 0.35, 0.4, roundhouseChamber());
-    case 'teep': return strike(teepPeak(), 0.3, 0.35, teepChamber());
-    case 'lift-teep': return strike(teepPeak(false), 0.3, 0.35, teepChamber());
-    case 'slip': return strike(slipPeak(), 0.25, 0.3);
+    case 'jab': return shaped(seq, jabPeak());
+    case 'guard-drop-jab': return shaped(seq, jabPeak(true));
+    case 'cross': return shaped(seq, crossPeak());
+    case 'hook': return shaped(seq, hookPeak(), hookMid());
+    case 'uppercut': return shaped(seq, uppercutPeak(), uppercutLow());
+    case 'roundhouse': return shaped(seq, roundhousePeak(), roundhouseChamber());
+    case 'lean-back-roundhouse': return shaped(seq, roundhousePeak({ lean: 50 }), roundhouseChamber());
+    case 'no-pivot-roundhouse': return shaped(seq, roundhousePeak({ pivot: false }), roundhouseChamber());
+    case 'teep': return shaped(seq, teepPeak(), teepChamber());
+    case 'lift-teep': return shaped(seq, teepPeak(false), teepChamber());
+    case 'slip': return shaped(seq, slipPeak());
     case 'point-left':
     case 'point-right': {
       const h = (o.holdMs ?? 1000) / 1000, p = pointPose(seq === 'point-left' ? 'left' : 'right');
